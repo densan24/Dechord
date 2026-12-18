@@ -2,11 +2,10 @@ import { useEffect, useRef } from 'react';
 import { Navigate, useParams } from 'react-router';
 import { PageHeader } from '@/components/PageHeader';
 import { CircleLockup, SquareLockup, VideoLockup } from '@/components/music/Lockups';
-import { EmptyState, LoadError, LoadMoreError, NeedsExtension } from '@/components/music/States';
+import { EmptyState, LoadError, LoadMoreError } from '@/components/music/States';
 import { TrackList } from '@/components/music/TrackList';
 import { isLibrarySection, LIBRARY_SECTIONS } from '@/data/music/library';
-import { useLibrary, useSignedIn, useYouTubeReady } from '@/data/music/queries';
-import { useYtAuth } from '@/extension/useYtAuth';
+import { useLibrary } from '@/data/music/queries';
 import { PlainSkeleton } from '@/skeletons/PageSkeletons';
 import { seeAllGrid, seeAllTracks } from './pageStyles';
 
@@ -28,9 +27,8 @@ function useLoadMore(onVisible: (() => void) | null) {
 /** A library section (prompt §5.3): Recently Played, Artists, Albums, Songs, Made for You, All Playlists. */
 export default function LibraryPage() {
   const section = useParams().section ?? '';
-  const { missing } = useYouTubeReady();
-  const auth = useYtAuth();
-  const signedIn = useSignedIn();
+  // Local sections work offline; fetchLibrary drops unavailable YouTube results
+  // for the optional "Made for You" section instead of blocking the whole page.
   const library = useLibrary(isLibrarySection(section) ? section : 'playlists');
   const loadMore = useLoadMore(
     library.hasNextPage && !library.isFetchingNextPage && !library.isFetchNextPageError
@@ -40,18 +38,6 @@ export default function LibraryPage() {
 
   if (!isLibrarySection(section)) return <Navigate to="/home" replace />;
   const title = LIBRARY_SECTIONS[section].title;
-  if (missing) return <NeedsExtension what="your library" />;
-  if (auth.state === 'ready' && !signedIn) {
-    return (
-      <>
-        <PageHeader title={title} />
-        <EmptyState
-          title="Sign in to see your library"
-          detail="Dechord keeps your likes, history and playlists on this device — no account needed. Play something and it will show up here."
-        />
-      </>
-    );
-  }
   if (library.isError && !library.data) return <LoadError error={library.error} onRetry={() => void library.refetch()} />;
   if (!library.data) return <PlainSkeleton />;
 

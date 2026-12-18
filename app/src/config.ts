@@ -17,7 +17,10 @@ export const config = {
   desktop: typeof window !== 'undefined' && !!(window as { dechordDesktop?: unknown }).dechordDesktop,
   /**
    * Running inside the Android shell, which proxies YouTube through a loopback
-   * server (shell/native.ts). No extension is needed there.
+   * server (shell/native.ts). Read at use time: the shell is initialized after
+   * this module graph has loaded, but before the app mounts.
    */
-  native: typeof window !== 'undefined' && !!(window as { dechordNative?: unknown }).dechordNative,
+  get native() {
+    return typeof window !== 'undefined' && !!(window as { dechordNative?: unknown }).dechordNative;
+  },
 } as const;
