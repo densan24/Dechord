@@ -187,3 +187,52 @@ Return a concise baseline report covering:
 5. The smallest safe sequence of fixes to get a working APK and Windows installer.
 
 Wait for Danny's or ChatGPT's review of that baseline before beginning broad implementation.
+
+
+## 12. Continuous agent collaboration and handoffs
+
+The room is the durable shared project memory. GitHub branches, commits, pull requests, checks and review comments are the collaboration event stream. Neither agent should assume it can directly wake or control the other agent's private session.
+
+### Working loop
+
+1. Arena owns implementation by default. Before starting, read this file and `LESSONS.md`, inspect the latest `main`, and check for an active implementation branch/PR to avoid duplicate work.
+2. Arena implements one scoped task on a feature branch, adds/updates tests, runs the relevant checks, commits, pushes and opens or updates a PR.
+3. Arena posts a handoff on the PR with: task, branch, exact head SHA, changed files, design decisions, commands and results, known limitations, and the specific review requested. Add the label/comment marker `CHATGPT-REVIEW-REQUESTED` where practical.
+4. ChatGPT independently inspects the PR diff, relevant source context, tests and Actions evidence. It posts a review on GitHub: approve only when the change is sound and required checks pass; otherwise request changes with actionable, prioritized findings.
+5. Arena addresses review findings on the same branch, pushes a new commit, reruns checks and posts `ARENA-REVISION-READY` with the new SHA and a response to each finding.
+6. ChatGPT re-reviews the updated diff and checks that findings are actually resolved. Repeat until acceptable.
+7. Once approved and required checks pass, ChatGPT may merge the PR using the repository's permitted merge method. Use the reviewed head SHA as the expected head SHA so a changed PR cannot be merged accidentally. Prefer squash merge for focused work unless preserving a multi-commit history is materially useful.
+8. After merge, verify the merge result and relevant main-branch checks. Record the resulting main commit and meaningful lessons in `LESSONS.md`; update this room only for changes to process, priorities, architecture or verified project status.
+9. Arena may then start the next task. Do not run overlapping implementation tasks that edit the same areas.
+
+### Review and merge authority
+
+Danny has authorized ChatGPT to approve and merge routine, scoped PRs when the code has been independently reviewed and the required checks pass. This is not permission to approve blindly or bypass protections.
+
+Do not merge when:
+- Required checks are failing, missing, skipped unexpectedly or have not completed.
+- The diff contains unexplained generated/vendor changes, secrets, credential changes, suspicious network behavior, or unrelated scope.
+- A material review concern remains unresolved.
+- The PR changes product behavior, privacy, licensing, billing, signing/release credentials, destructive data behavior, or production release/deployment policy in a way that needs Danny's product decision.
+- The PR head changed after review; fetch and review the new diff first.
+
+Never force-push, rewrite history, delete branches, disable branch protection, or merge around failing checks. Do not publish a production release or spend money without Danny's explicit approval. If GitHub permissions or policy prevent an action, report the exact blocker rather than claiming it was done.
+
+### Review response format
+
+For every PR, ChatGPT records:
+- Verdict: approve / request changes / blocked.
+- Reviewed head SHA.
+- Findings, each with severity and file/line context where possible.
+- Checks inspected and their actual status.
+- Merge decision and resulting merge SHA, if merged.
+
+Arena records its response to each finding and the new head SHA. Both agents should distinguish verified facts from hypotheses and should never claim to have run tests they did not run.
+
+### Lessons and project memory
+
+- Put durable, reusable discoveries in `LESSONS.md`: symptom, verified root cause, fix, regression test, and any caveat.
+- Keep lessons concise and append dated entries; do not rewrite history to make an old diagnosis look correct.
+- Update existing lessons when new evidence changes them, retaining the correction and date.
+- Do not store secrets, personal data, access tokens, or unnecessary user information.
+- Keep this file focused on mission, responsibilities, guardrails, workflow and current priorities; use `LESSONS.md` for technical learning and `docs/` for detailed subsystem documentation.
