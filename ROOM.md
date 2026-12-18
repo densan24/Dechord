@@ -7,6 +7,14 @@
 
 This file is the shared working brief for Arena Coding Agent and ChatGPT. Read it before making changes, and keep it updated when the project direction or verified status changes.
 
+## Current handoff — 2026-12-18
+
+- **Task and implementation commit:** Findings #1 and #8 were implemented in `a5fe5a798dd6a8ef008d1dd0a6b648f4d6f1b9f7` on `arena/ad6bc214-dechord`; the branch is pushed.
+- **PR:** #3 is open for independent review and CI. Use the PR for the current head SHA and check status. No merge, deployment, or release has occurred.
+- **Changed files:** `app/src/config.ts`, `app/src/pages/LibraryPage.tsx`, `app/src/shell/native.test.tsx`, `app/src/pages/LibraryPage.test.tsx`, `app/src/data/music/api.test.ts`, and this handoff.
+- **Checks:** Focused tests passed (3 files, 4 tests); direct Vite build passed. Full app suite had 58/62 files and 354/357 tests pass. Typecheck/package build are blocked by `historyReporting.ts`'s `PlayerState.track` type error.
+- **Risks and artifacts:** No Android device/emulator test or downloadable APK/installer artifact. Full-suite failures also include missing fixture data, stale SettingsPage copy, the known duplicate-playlist test (not changed), and a karaoke fixture URL issue.
+
 ## 1. Mission
 
 Bring the existing Dechord repository to a reliable, tested state and produce working downloadable builds:
@@ -236,12 +244,3 @@ Arena records its response to each finding and the new head SHA. Both agents sho
 - Update existing lessons when new evidence changes them, retaining the correction and date.
 - Do not store secrets, personal data, access tokens, or unnecessary user information.
 - Keep this file focused on mission, responsibilities, guardrails, workflow and current priorities; use `LESSONS.md` for technical learning and `docs/` for detailed subsystem documentation.
-
-## 13. Verified status — native bootstrap and offline library fixes (2026-12-18)
-
-- **Implementation:** Findings #1 and #8 are implemented on `arena/ad6bc214-dechord`. Code commit `a5fe5a798dd6a8ef008d1dd0a6b648f4d6f1b9f7` is pushed. The native-shell readiness flag is read at runtime after plugin initialization; Library shows on-device songs and playlists without requiring the browser extension. YouTube-backed “Made for You” results fail closed to an empty section when unavailable.
-- **Changed files:** `app/src/config.ts`, `app/src/pages/LibraryPage.tsx`, and regressions in `app/src/shell/native.test.tsx`, `app/src/pages/LibraryPage.test.tsx`, `app/src/data/music/api.test.ts`.
-- **Checks:** `corepack pnpm --filter @dechord/app exec vitest run --environment happy-dom src/shell/native.test.tsx src/pages/LibraryPage.test.tsx src/data/music/api.test.ts` passed (3 files, 4 tests). `corepack pnpm --filter @dechord/app exec vite build` passed; Listen Together was disabled because `VITE_PARTY_SERVER_URL` was unset. No Android emulator or device smoke test has been run.
-- **Remaining blockers:** `corepack pnpm --filter @dechord/app exec vitest run --environment happy-dom` had 58/62 files pass (354/357 tests). Failures were the missing Innertube fixture, stale SettingsPage copy assertion, known duplicate-playlist test, and karaoke fixture URL issue. `corepack pnpm --filter @dechord/app typecheck` and `corepack pnpm --filter @dechord/app build` are blocked by the existing `historyReporting.ts` `PlayerState.track` type error.
-- **Artifacts:** No downloadable APK, installer, or release artifact was produced; the Vite build output is local only.
-- **Handoff:** PR #3 is open for independent review and CI. Check the PR for the current head SHA and check status. No merge, deployment, or release has occurred; wait for review and required checks before considering merge.
