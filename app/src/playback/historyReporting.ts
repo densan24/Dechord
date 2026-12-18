@@ -28,29 +28,40 @@ export function startHistoryReporting(): () => void {
 
   const record = () => {
     if (!useHistorySettings.getState().share) return;
-    const state = usePlayer.getState();
-    const loaded = state.track as unknown as
-      | { videoId?: string; title?: string; artist?: string; durationSec?: number; thumbnail?: string }
-      | null;
-    const videoId = loaded?.videoId;
-    if (!videoId || videoId === lastVideoId) return;
-    lastVideoId = videoId;
 
-    // The queue's own copy is the good one: it carries artists and artwork.
-    const queued = state.queue.find((entry) => entry.track.videoId === videoId)?.track;
-    recordPlay(
-      queued ?? {
-        videoId,
-        title: loaded?.title ?? 'Unknown track',
-        artists: loaded?.artist ? [{ name: loaded.artist, id: null }] : [],
-        album: null,
-        durationSec: loaded?.durationSec ?? null,
-        explicit: false,
-        thumbnail: loaded?.thumbnail ?? `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`,
-        index: null,
-        plays: null,
-      },
-    );
+    const state = usePlayer.getState();
+    // nowPlaying is the authoritative front-deck snapshot. The queue is richer
+    // metadata when it still contains the same video (including restored and
+    // mirrored playback), but can briefly lag during queue/deck transitions.
+    const nowPlaying = state.nowPlaying;
+    const videoId = nowPlaying?.videoId;
+    if (!nowPlaying || !videoId || videoId === lastVideoId) return;
+
+    const selected = state.queue[state.index]?.track;
+    const queued = selected?.videoId === videoId
+      ? selected
+      : state.queue.find((entry) => entry.track.videoId === videoId)?.track;
+
+    const track = queued ?? {
+      videoId,
+      title: nowPlaying.title || 'Unknown track',
+      artists: nowPlaying.artist ? [{ name: nowPlaying.artist, id: null }] : [],
+      album: null,
+      durationSec: Number.isFinite(nowPlaying.durationSec) ? nowPlaying.durationSec : null,
+      explicit: false,
+      thumbnail: nowPlaying.artworkUrl ?? `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`,
+      index: null,
+      plays: null,
+    };
+
+    // Set the guard only after we have a valid front-deck identity and before
+    // writing; recordPlay is synchronous and may notify other store listeners.
+    lastVideoId = videoId;
+    try {
+      recordPlay(track);
+    } catch (error) {
+      trackLog.w(`history: ${String(error)}`);
+    }
   };
 
   const unsubscribe = usePlayer.subscribe(record);
