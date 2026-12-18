@@ -1,10 +1,23 @@
 // @vitest-environment happy-dom
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+type MockTrack = { videoId: string };
+type MockState = {
+  nowPlaying: {
+    videoId: string;
+    title: string;
+    artist: string;
+    artworkUrl: string | null;
+    durationSec: number;
+  } | null;
+  queue: { track: MockTrack }[];
+  index: number;
+};
+
 const mocks = vi.hoisted(() => {
-  let state: any = { nowPlaying: null, queue: [], index: -1 };
+  let state: MockState = { nowPlaying: null, queue: [], index: -1 };
   let subscriber: (() => void) | null = null;
-  const recordPlay = vi.fn();
+  const recordPlay = vi.fn<(track: MockTrack) => void>();
   const warn = vi.fn();
 
   return {
@@ -19,7 +32,7 @@ const mocks = vi.hoisted(() => {
         };
       },
     },
-    setState(next: any) {
+    setState(next: MockState) {
       state = next;
       subscriber?.();
     },
@@ -50,7 +63,7 @@ const queuedTrack = {
   plays: '1M plays',
 };
 
-function snapshot(videoId: string, queue = [queuedTrack], index = 0) {
+function snapshot(videoId: string, queue = [queuedTrack], index = 0): MockState {
   return {
     nowPlaying: {
       videoId,
@@ -58,8 +71,6 @@ function snapshot(videoId: string, queue = [queuedTrack], index = 0) {
       artist: 'Front deck artist',
       artworkUrl: 'https://img.example/front.jpg',
       durationSec: 180,
-      streamInfo: null,
-      stream: null,
     },
     queue: queue.map((track) => ({ track })),
     index,
@@ -83,8 +94,7 @@ describe('local play history reporting', () => {
   });
 
   it('uses nowPlaying metadata when restored or mirrored playback has no matching queue entry', () => {
-    const state = snapshot('restored-track', [], 0);
-    mocks.setState(state);
+    mocks.setState(snapshot('restored-track', [], 0));
     const stop = startHistoryReporting();
 
     expect(mocks.recordPlay).toHaveBeenCalledWith({
