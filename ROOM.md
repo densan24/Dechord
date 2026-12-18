@@ -236,3 +236,15 @@ Arena records its response to each finding and the new head SHA. Both agents sho
 - Update existing lessons when new evidence changes them, retaining the correction and date.
 - Do not store secrets, personal data, access tokens, or unnecessary user information.
 - Keep this file focused on mission, responsibilities, guardrails, workflow and current priorities; use `LESSONS.md` for technical learning and `docs/` for detailed subsystem documentation.
+
+
+## 13. Optional ICM project memory
+
+ICM is an optional local memory aid for compatible developer tools; it does not replace GitHub or this room.
+
+- Follow `docs/ICM.md` for installation, project-local initialization, MCP setup and security rules.
+- Use a Dechord-local ICM database only. Never commit `.icm/`, database files, backups, credentials or private transcripts.
+- `ROOM.md` remains the collaboration contract; `LESSONS.md` remains the reviewed engineering record; ICM is a searchable convenience layer.
+- Verify recalled ICM facts against current source, tests and GitHub history before acting.
+- Do not claim Arena or this ChatGPT session is connected to ICM unless the connection has been explicitly configured and tested in that environment.
+- Do not add ICM to the product runtime, Android APK, desktop installer, CI or production deployment.

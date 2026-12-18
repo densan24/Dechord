@@ -7,3 +7,6 @@ dist/
 
 # Built extension zips (extension: pnpm package)
 app/public/downloads/
+
+# Local ICM memory database, configuration and generated state
+.icm/
