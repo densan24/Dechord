@@ -1,0 +1,13 @@
+{
+  "appId": "in.dechord.app",
+  "appName": "Dechord",
+  "webDir": "../app/dist",
+  "android": {
+    "allowMixedContent": true,
+    "webContentsDebuggingEnabled": true,
+    "useLegacyBridge": false
+  },
+  "server": {
+    "androidScheme": "https"
+  }
+}

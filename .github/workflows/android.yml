@@ -1,0 +1,118 @@
+name: Android
+
+# Dechord's APK. The web app is built once, copied into the Capacitor shell
+# (android/) and compiled with Gradle, so the phone runs the same UI as the
+# desktop rather than a second app that drifts.
+#
+# - Pushes to main / pull requests and "Run workflow": a debug APK (installable,
+#   signed with the debug key) is uploaded as an artifact.
+# - A published release: a release APK too, signed with the keystore in the
+#   ANDROID_KEYSTORE_* secrets if they exist, unsigned otherwise.
+#
+# The debug APK installs on a OnePlus 7T (Android 12) as-is: minSdk is 31, and
+# both arm64-v8a and armeabi-v7a are built.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+  release:
+    types: [published]
+
+concurrency:
+  group: android-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  apk:
+    name: Android · APK
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Install workspace
+        run: pnpm install --frozen-lockfile
+
+      - name: Build the web app
+        env:
+          # Optional: without it, Listen Together is left out of this build.
+          VITE_PARTY_SERVER_URL: ${{ vars.VITE_PARTY_SERVER_URL }}
+        run: pnpm --filter @dechord/app build
+
+      - name: Install the Android shell's dependencies
+        run: npm install --no-audit --no-fund
+        working-directory: android
+
+      - name: Copy the web build into the shell
+        run: npx cap sync android
+        working-directory: android
+
+      - name: Assemble the debug APK
+        run: ./gradlew assembleDebug --no-daemon
+        working-directory: android/android
+
+      - name: Name the APK
+        run: |
+          mkdir -p artifacts
+          cp android/android/app/build/outputs/apk/debug/app-debug.apk \
+             "artifacts/Dechord-${GITHUB_REF_NAME}-debug.apk"
+
+      # A release APK is signed when a keystore is configured, and built
+      # unsigned otherwise (installable only after signing by hand).
+      - name: Configure release signing
+        if: github.event_name == 'release' && secrets.ANDROID_KEYSTORE_BASE64 != ''
+        env:
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          echo "$KEYSTORE" | base64 -d > android/android/dechord.jks
+          cat > android/android/keystore.properties <<EOF
+          storeFile=dechord.jks
+          storePassword=$STORE_PASSWORD
+          keyAlias=$KEY_ALIAS
+          keyPassword=$KEY_PASSWORD
+          EOF
+
+      - name: Assemble the release APK
+        if: github.event_name == 'release'
+        run: ./gradlew assembleRelease --no-daemon
+        working-directory: android/android
+
+      - name: Collect the release APK
+        if: github.event_name == 'release'
+        run: |
+          cp android/android/app/build/outputs/apk/release/app-release-unsigned.apk \
+             "artifacts/Dechord-${GITHUB_REF_NAME}-unsigned.apk" || true
+          cp android/android/app/build/outputs/apk/release/app-release.apk \
+             "artifacts/Dechord-${GITHUB_REF_NAME}.apk" || true
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dechord-apk
+          path: artifacts/*.apk
+          if-no-files-found: error
+
+      - name: Attach the APK to the release
+        if: github.event_name == 'release'
+        uses: softprops/action-gh-release@v2
+        with:
+          files: artifacts/*.apk

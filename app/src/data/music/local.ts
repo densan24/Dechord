@@ -1,0 +1,205 @@
+/**
+ * Dechord's library, kept on the device.
+ *
+ * Dechord's library *was* YouTube Music's: likes, saved albums and playlists
+ * only existed inside a Google account, reached through the extension with a
+ * SAPISIDHASH-signed request. That is the second thing that fails in Malawi —
+ * not because Google is blocked, but because a music library there needs a
+ * YouTube Music subscription that isn't sold, and because the mobile forks pile
+ * a Google-login shim (microG), its permissions and its battery exemption on
+ * top of that (docs/MISTAKES.md §"the account").
+ *
+ * So Dechord owns its library: likes, play history and playlists live in
+ * localStorage, work with no account, no extension and no network, and survive
+ * on a phone the same way they do on a laptop. A YouTube account is optional
+ * and only ever used to browse someone else's public playlists.
+ *
+ * localStorage (not IndexedDB) on purpose: the whole library is a few hundred
+ * small objects, it is read synchronously by the player, and a phone that
+ * kills a backgrounded WebView still flushes it.
+ */
+
+import type { Track } from './types';
+
+const KEY = 'dechord:library';
+/** How much play history is kept. Enough for "Recently played" and a radio seed. */
+const HISTORY_LIMIT = 200;
+
+export interface LocalPlaylist {
+  id: string;
+  title: string;
+  tracks: Track[];
+  createdAt: number;
+}
+
+interface LocalState {
+  likes: Track[];
+  /** Newest first. */
+  history: Track[];
+  playlists: LocalPlaylist[];
+  /** Playlist ids the listener saved to the library (an "Add to library"). */
+  saved: string[];
+  /** Tracks the listener skipped repeatedly, kept out of radios. */
+  disliked: string[];
+}
+
+const EMPTY: LocalState = { likes: [], history: [], playlists: [], saved: [], disliked: [] };
+
+let state: LocalState | null = null;
+const listeners = new Set<() => void>();
+
+function load(): LocalState {
+  if (state) return state;
+  try {
+    const raw = localStorage.getItem(KEY);
+    const parsed = raw ? (JSON.parse(raw) as Partial<LocalState>) : null;
+    state = {
+      likes: Array.isArray(parsed?.likes) ? parsed.likes : [],
+      history: Array.isArray(parsed?.history) ? parsed.history : [],
+      playlists: Array.isArray(parsed?.playlists) ? parsed.playlists : [],
+      saved: Array.isArray(parsed?.saved) ? parsed.saved : [],
+      disliked: Array.isArray(parsed?.disliked) ? parsed.disliked : [],
+    };
+  } catch {
+    state = { ...EMPTY };
+  }
+  return state;
+}
+
+function save() {
+  if (!state) return;
+  try {
+    localStorage.setItem(KEY, JSON.stringify(state));
+  } catch {
+    // Full or private: the library still works for this session.
+  }
+  for (const listener of listeners) listener();
+}
+
+/** Runs [listener] after every library change (the query layer invalidates). */
+export function onLibraryChange(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
+
+export function likedTracks(): Track[] {
+  return [...load().likes];
+}
+
+export function history(): Track[] {
+  return [...load().history];
+}
+
+export function playlists(): LocalPlaylist[] {
+  return [...load().playlists];
+}
+
+export function playlist(id: string): LocalPlaylist | null {
+  return load().playlists.find((entry) => entry.id === id) ?? null;
+}
+
+export function isLiked(videoId: string): boolean {
+  return load().likes.some((track) => track.videoId === videoId);
+}
+
+export function isDisliked(videoId: string): boolean {
+  return load().disliked.includes(videoId);
+}
+
+/** Likes (or un-likes) a track. The metadata is kept so Library → Songs works offline. */
+export function setLiked(track: Track, liked: boolean) {
+  const current = load();
+  current.likes = liked
+    ? [track, ...current.likes.filter((entry) => entry.videoId !== track.videoId)]
+    : current.likes.filter((entry) => entry.videoId !== track.videoId);
+  current.disliked = current.disliked.filter((id) => id !== track.videoId);
+  save();
+}
+
+export function setDisliked(track: Track, disliked: boolean) {
+  const current = load();
+  current.disliked = disliked
+    ? [...new Set([track.videoId, ...current.disliked])]
+    : current.disliked.filter((id) => id !== track.videoId);
+  if (disliked) current.likes = current.likes.filter((entry) => entry.videoId !== track.videoId);
+  save();
+}
+
+/** Records a play. Called by the player, not by the queue. */
+export function recordPlay(track: Track) {
+  const current = load();
+  current.history = [track, ...current.history.filter((entry) => entry.videoId !== track.videoId)].slice(0, HISTORY_LIMIT);
+  save();
+}
+
+export function removeFromHistory(videoId: string) {
+  const current = load();
+  current.history = current.history.filter((entry) => entry.videoId !== videoId);
+  save();
+}
+
+export function createPlaylist(title: string, tracks: Track[] = []): LocalPlaylist {
+  const current = load();
+  const entry: LocalPlaylist = {
+    id: `dechord-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
+    title: title.trim() || 'New playlist',
+    tracks,
+    createdAt: Date.now(),
+  };
+  current.playlists = [entry, ...current.playlists];
+  save();
+  return entry;
+}
+
+export function renamePlaylist(id: string, title: string) {
+  const current = load();
+  current.playlists = current.playlists.map((entry) => (entry.id === id ? { ...entry, title } : entry));
+  save();
+}
+
+export function deletePlaylist(id: string) {
+  const current = load();
+  current.playlists = current.playlists.filter((entry) => entry.id !== id);
+  current.saved = current.saved.filter((entry) => entry !== id);
+  save();
+}
+
+/** Adds tracks, skipping ones the playlist already holds (as YouTube does). */
+export function addToPlaylist(id: string, tracks: Track[]) {
+  const current = load();
+  current.playlists = current.playlists.map((entry) => {
+    if (entry.id !== id) return entry;
+    const have = new Set(entry.tracks.map((track) => track.videoId));
+    return { ...entry, tracks: [...entry.tracks, ...tracks.filter((track) => !have.has(track.videoId))] };
+  });
+  save();
+}
+
+export function removeTrackFromPlaylist(id: string, videoId: string) {
+  const current = load();
+  current.playlists = current.playlists.map((entry) =>
+    entry.id === id ? { ...entry, tracks: entry.tracks.filter((track) => track.videoId !== videoId) } : entry,
+  );
+  save();
+}
+
+export function isPlaylistSaved(id: string): boolean {
+  return load().saved.includes(id);
+}
+
+export function setPlaylistSaved(id: string, saved: boolean) {
+  const current = load();
+  current.saved = saved ? [...new Set([id, ...current.saved])] : current.saved.filter((entry) => entry !== id);
+  save();
+}
+
+/** Every track the library knows about, so a bare video id can be looked up. */
+export function findTrack(videoId: string): Track | null {
+  const current = load();
+  return (
+    current.likes.find((track) => track.videoId === videoId) ??
+    current.history.find((track) => track.videoId === videoId) ??
+    current.playlists.flatMap((entry) => entry.tracks).find((track) => track.videoId === videoId) ??
+    null
+  );
+}
