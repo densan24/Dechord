@@ -9,11 +9,11 @@ This file is the shared working brief for Arena Coding Agent and ChatGPT. Read i
 
 ## Current handoff — 2026-12-18
 
-- **Task and implementation commit:** Findings #1 and #8 were implemented in `a5fe5a798dd6a8ef008d1dd0a6b648f4d6f1b9f7` on `arena/ad6bc214-dechord`; the branch is pushed.
-- **PR:** #3 is open for independent review and CI. Use the PR for the current head SHA and check status. No merge, deployment, or release has occurred.
-- **Changed files:** `app/src/config.ts`, `app/src/pages/LibraryPage.tsx`, `app/src/shell/native.test.tsx`, `app/src/pages/LibraryPage.test.tsx`, `app/src/data/music/api.test.ts`, and this handoff.
-- **Checks:** Focused tests passed (3 files, 4 tests); direct Vite build passed. Full app suite had 58/62 files and 354/357 tests pass. Typecheck/package build are blocked by `historyReporting.ts`'s `PlayerState.track` type error.
-- **Risks and artifacts:** No Android device/emulator test or downloadable APK/installer artifact. Full-suite failures also include missing fixture data, stale SettingsPage copy, the known duplicate-playlist test (not changed), and a karaoke fixture URL issue.
+- **Task and commits:** Findings #1 and #8 were implemented in `a5fe5a798dd6a8ef008d1dd0a6b648f4d6f1b9f7` on `arena/ad6bc214-dechord`. A follow-up on PR #3 fixes the CI typecheck error by reading the player's current `nowPlaying` state instead of a nonexistent `PlayerState.track` field.
+- **PR:** #3 is open for review and CI. Use the PR for the exact current head SHA and check status. No merge, deployment, or release has occurred.
+- **Changed files:** `app/src/config.ts`, `app/src/pages/LibraryPage.tsx`, `app/src/shell/native.test.tsx`, `app/src/pages/LibraryPage.test.tsx`, `app/src/data/music/api.test.ts`, `app/src/playback/historyReporting.ts`, `app/src/playback/historyReporting.test.ts`, and this handoff.
+- **Checks:** Focused regressions passed (4 files, 6 tests); `corepack pnpm --filter @dechord/app typecheck` passed; `corepack pnpm --filter @dechord/app build` passed. The full app suite had 59/63 files and 356/359 tests pass.
+- **Risks and artifacts:** Full-suite failures remain in missing fixture data, stale SettingsPage copy, the known duplicate-playlist test (not changed), and a karaoke fixture URL issue. No Android device/emulator test or downloadable APK/installer artifact.
 
 ## 1. Mission
 

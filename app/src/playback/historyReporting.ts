@@ -29,10 +29,8 @@ export function startHistoryReporting(): () => void {
   const record = () => {
     if (!useHistorySettings.getState().share) return;
     const state = usePlayer.getState();
-    const loaded = state.track as unknown as
-      | { videoId?: string; title?: string; artist?: string; durationSec?: number; thumbnail?: string }
-      | null;
-    const videoId = loaded?.videoId;
+    const playing = state.nowPlaying;
+    const videoId = playing?.videoId;
     if (!videoId || videoId === lastVideoId) return;
     lastVideoId = videoId;
 
@@ -41,12 +39,12 @@ export function startHistoryReporting(): () => void {
     recordPlay(
       queued ?? {
         videoId,
-        title: loaded?.title ?? 'Unknown track',
-        artists: loaded?.artist ? [{ name: loaded.artist, id: null }] : [],
+        title: playing.title || 'Unknown track',
+        artists: playing.artist ? [{ name: playing.artist, id: null }] : [],
         album: null,
-        durationSec: loaded?.durationSec ?? null,
+        durationSec: playing.durationSec || null,
         explicit: false,
-        thumbnail: loaded?.thumbnail ?? `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`,
+        thumbnail: playing.artworkUrl ?? `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`,
         index: null,
         plays: null,
       },
