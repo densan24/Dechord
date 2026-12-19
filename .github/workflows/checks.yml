@@ -36,8 +36,17 @@ jobs:
       - name: Typecheck
         run: pnpm typecheck
 
-      - name: Test
-        run: pnpm test
+      # Run suites sequentially with bounded Vitest workers. The app and
+      # Electron suites are memory-heavy; running workspace tests concurrently
+      # caused the app process to be SIGKILLed on the shared GitHub runner.
+      - name: Test app
+        run: pnpm --filter @dechord/app exec vitest run --passWithNoTests --maxWorkers=2
+
+      - name: Test desktop
+        run: pnpm --filter @dechord/desktop exec vitest run --passWithNoTests --maxWorkers=2
+
+      - name: Test shared
+        run: pnpm --filter @dechord/shared exec vitest run --passWithNoTests --maxWorkers=2
 
       # This build is never shipped, so it only needs a party server value to get
       # past vite.config.ts; release builds use the real one (Desktop workflow).
