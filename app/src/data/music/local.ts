@@ -169,8 +169,17 @@ export function addToPlaylist(id: string, tracks: Track[]) {
   const current = load();
   current.playlists = current.playlists.map((entry) => {
     if (entry.id !== id) return entry;
+    // Dedup against what the playlist already holds *and* within the incoming
+    // batch itself: one pass, extending the set as each track is accepted, so
+    // [a, b, a] adds a and b once.
     const have = new Set(entry.tracks.map((track) => track.videoId));
-    return { ...entry, tracks: [...entry.tracks, ...tracks.filter((track) => !have.has(track.videoId))] };
+    const added: Track[] = [];
+    for (const track of tracks) {
+      if (have.has(track.videoId)) continue;
+      have.add(track.videoId);
+      added.push(track);
+    }
+    return { ...entry, tracks: [...entry.tracks, ...added] };
   });
   save();
 }
