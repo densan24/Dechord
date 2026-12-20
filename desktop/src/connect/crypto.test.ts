@@ -2,8 +2,16 @@ import { describe, expect, it } from 'vitest';
 import { agree, Channel, generateKeyPair, pairingCode, pairingKey, sessionKeys, transcript } from './crypto';
 
 /**
- * The same vector as the phone's ConnectCryptoTest. A difference between the
- * two is a phone and a PC that can never pair: change both or neither.
+ * Dechord's pairing vector: the exact bytes this implementation must produce
+ * for the fixed keys and nonces below. It pins the `dechord-connect/v1 *`
+ * context strings in crypto.ts — the wire contract with the phone's
+ * ConnectCrypto.kt, whose ConnectCryptoTest must carry these same numbers.
+ * Change a context string and both tests change together, or a phone and a PC
+ * can never pair.
+ *
+ * The numbers differ from BitChord upstream's vector on purpose: the rebrand
+ * changed exactly the three context strings, so the old vector (still on
+ * upstream's `bitchord-connect/v1 *` strings) can never be produced here.
  */
 const hex = (s: string) => Buffer.from(s, 'hex');
 
@@ -21,17 +29,17 @@ describe('Connect crypto', () => {
     expect(shared.toString('hex')).toBe('ccfc261f58193c98ca4ad4a53bbac6f0ee29bc4d48438090446908622ca79af6');
 
     const script = transcript('pc-1', 'phone-1', clientNonce, serverNonce, client.pub, server.pub);
-    expect(script.toString('hex')).toBe('917f3df64a233368e3e6fd15c9a0299a88097a7e5f5c85373af37c212eb2cecd');
-    expect(pairingCode(shared, script)).toBe('015679');
+    expect(script.toString('hex')).toBe('072bb57ea1c051c747e78c6291a97240803059dd6e174fe88a96574336493d6d');
+    expect(pairingCode(shared, script)).toBe('126670');
 
     const key = pairingKey(shared, script);
-    expect(key.toString('hex')).toBe('4395c41fe2edb50476682d294cc441beb83c3721cb756b86afe3a516db84d6bb');
+    expect(key.toString('hex')).toBe('c1b9939c777476636532b20d0b2f22b3ad8a44ee64ef5d0255b8bff71c1b052d');
     const [c2s, s2c] = sessionKeys(key, clientNonce, serverNonce);
-    expect(c2s.toString('hex')).toBe('5a1cc364da8fec0cff7e5e1e14bab99412c950ea5b07f52ebad3144feed8c4cd');
-    expect(s2c.toString('hex')).toBe('5e0773202f352971f0ee9669dadf26d312e69dcb487e563f048af3bf45471565');
+    expect(c2s.toString('hex')).toBe('effedc7b03719ffca513903764004f6642c7306ece3c71c508a884bd85eac2b0');
+    expect(s2c.toString('hex')).toBe('9a5748a399e3508a92a1ee421336b8038d472a912466faf52a526804bdcbda60');
 
     const frame = new Channel(c2s, s2c).seal(Buffer.from('{"t":"ready"}'));
-    expect(frame.toString('hex')).toBe('0000000000000001127adc3851297a36a8a24bdb9988b8f379cba30a0503bff86b86cd81b0');
+    expect(frame.toString('hex')).toBe('0000000000000001336372c15ecd9b8b69c7c6feaa6ba6b646b7bd92be7b45472d8ad5ddd7');
     const phone = new Channel(s2c, c2s);
     expect(phone.open(frame)?.toString()).toBe('{"t":"ready"}');
     expect(phone.open(frame)).toBeNull();
