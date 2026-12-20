@@ -1350,7 +1350,7 @@ export class YouTubeEngine {
     if (this.addonPlaying) return this.recoverAddon(error);
     const current = this.current;
     const line = `Shaka error ${error.code} (severity ${error.severity}): ${describe(error)}`;
-    if (!isRefusal(error)) {
+    if (!isRefusal(error) && !isMediaDeath(error)) {
       trackLog.d(line, current?.videoId ?? null);
       return;
     }
@@ -1540,6 +1540,22 @@ function isRefusal(error: shaka.util.Error): boolean {
   if (error.code === shaka.util.Error.Code.BAD_HTTP_STATUS && (status === 401 || status === 403)) return true;
   // The adapter's "Server streaming error": stream protection status 3, a token is required.
   return error.code === shaka.util.Error.Code.HTTP_ERROR && error.data?.[0] === 'Server streaming error';
+}
+
+/**
+ * The media pipeline is dead, not pacing: MSE refused an append or the media
+ * element itself errored. This is what an unattested SABR stream looks like
+ * once stream protection upgrades mid-track — the first segments buffer,
+ * later ones are refused, and the element dies with 3014/3016 spam while
+ * retryStreaming (a network-level retry) cannot repair an append. Like a
+ * refusal, the track has to move on to the next client, where one without
+ * WebPO requirements can stream the direct URLs by byte range.
+ */
+function isMediaDeath(error: shaka.util.Error): boolean {
+  return (
+    error.code === shaka.util.Error.Code.MEDIA_SOURCE_OPERATION_FAILED ||
+    error.code === shaka.util.Error.Code.VIDEO_ERROR
+  );
 }
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
