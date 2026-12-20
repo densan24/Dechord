@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bannerKind, type BannerInput } from './banner';
+import { bannerKind, type BannerInput } from './bannerKind';
 
 const base: BannerInput = { mobile: false, native: false, extensionMissing: false, dismissed: false };
 
