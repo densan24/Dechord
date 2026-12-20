@@ -17,7 +17,12 @@ export const config = {
   desktop: typeof window !== 'undefined' && !!(window as { dechordDesktop?: unknown }).dechordDesktop,
   /**
    * Running inside the Android shell, which proxies YouTube through a loopback
-   * server (shell/native.ts). No extension is needed there.
+   * server (shell/native.ts). Read this lazily: installNativeShell() sets the
+   * flag asynchronously before React mounts, but this module is imported
+   * before that promise resolves. Eager evaluation permanently misclassified
+   * the APK as a browser and showed the "Needs the extension" UI.
    */
-  native: typeof window !== 'undefined' && !!(window as { dechordNative?: unknown }).dechordNative,
+  get native() {
+    return typeof window !== 'undefined' && !!(window as { dechordNative?: unknown }).dechordNative;
+  },
 } as const;
