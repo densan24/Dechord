@@ -1,4 +1,4 @@
-﻿import { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { resumeSession } from '@/party/listenTogether';
 import { startPartySync } from '@/party/partySync';
 import { startConnect } from '@/connect/session';
@@ -15,6 +15,7 @@ import { startConfigSync } from '@/desktopConfigSync';
 import { useDesktopPlaybackSync } from '@/desktopPlaybackSync';
 import { useKeyboardShortcuts } from './useKeyboardShortcuts';
 import { Banner, bannerButtonClass } from './Banner';
+import { bannerKind } from './banner';
 import { MobileTopBar } from './MobileTopBar';
 import { PlayerBar } from './PlayerBar';
 import { SidePanel } from './SidePanel';
@@ -104,7 +105,13 @@ export function AppShell() {
   }, []);
 
   let banner = null;
-  if (mobile) {
+  const kind = bannerKind({
+    mobile,
+    native: config.native,
+    extensionMissing: extension.state === 'missing',
+    dismissed: bannerDismissed,
+  });
+  if (kind === 'app') {
     banner = (
       <Banner
         title="Dechord is better in the app."
@@ -116,11 +123,11 @@ export function AppShell() {
         }
       />
     );
-  } else if (extension.state === 'missing' && !bannerDismissed) {
+  } else if (kind === 'extension') {
     banner = (
       <Banner
-        title="Play YouTube Music with the Dechord extension."
-        detail="Playback, YouTube Music sign-in, Spotify and Discord need the extension. Addons and lyrics work without it."
+        title="Play YouTube with the Dechord extension."
+        detail="Playback, YouTube sign-in, Spotify and Discord need the extension. Addons and lyrics work without it."
         action={
           <PrefetchLink className={bannerButtonClass} to="/extension">
             Get the Extension

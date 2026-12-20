@@ -84,7 +84,7 @@ interface Integration {
 }
 
 const INTEGRATIONS: Integration[] = [
-  { name: 'YouTube Music', Icon: SiYoutubemusic, color: '#ff0033', capability: 'yt', ready: 'Playback ready · not signed in' },
+  { name: 'YouTube', Icon: SiYoutubemusic, color: '#ff0033', capability: 'yt', ready: 'Playback ready · not signed in' },
   { name: 'Spotify', Icon: SiSpotify, color: '#1ed760', capability: 'spotify', ready: 'Not connected' },
   { name: 'Discord', Icon: SiDiscord, color: '#5865f2', capability: 'discord', ready: 'Off' },
 ];
@@ -100,6 +100,10 @@ function youtubeStatus(auth: YtAuthStatus): string | null {
 
 /** One integration's state, honest about what this extension version can do. */
 function integrationStatus(status: ExtensionStatus, integration: Integration, auth: YtAuthStatus): string {
+  // Inside the Android app no extension can exist: YouTube plays through the
+  // built-in proxy, and the extension-only bridges are browser work — never
+  // "install the extension" to someone who already has the app.
+  if (config.native) return integration.capability === 'yt' ? integration.ready : 'Browser only';
   if (status.state === 'checking') return 'Checking…';
   if (status.state === 'missing') return 'Needs the extension';
   if (!status.extension.info.capabilities.includes(integration.capability)) return 'Not available in this version yet';
@@ -128,7 +132,7 @@ export default function ExtensionPage() {
             <span>Status</span>
             <span className={settingsUi.value}>
               {status.state === 'checking' && 'Checking…'}
-              {status.state === 'missing' && 'Not installed'}
+              {status.state === 'missing' && (config.native ? 'Not needed · built in' : 'Not installed')}
               {status.state === 'present' && (
                 <>
                   <span className={settingsUi.dot} aria-hidden="true" />
@@ -184,40 +188,45 @@ export default function ExtensionPage() {
           </>
         )}
         <p className={settingsUi.footer}>
-          The extension does the networking and sign-in work a web page isn’t allowed to do. Addons and most lyric
-          providers work without it.
+          {config.native
+            ? 'The Android app has the extension’s networking built in: playback and search work here directly. Sign-in, Spotify and Discord are browser-only.'
+            : 'The extension does the networking and sign-in work a web page isn’t allowed to do. Addons and most lyric providers work without it.'}
         </p>
 
-        <h2 className={settingsUi.sectionHeader}>Get the extension</h2>
-        <section className={settingsUi.group}>
-          {downloads.map(({ browser, title, detail, href, Icon }) => (
-            <a
-              key={browser}
-              className={settingsUi.download}
-              href={href}
-              download
-              onClick={() => setChosen(browser)}
-            >
-              <Icon size={28} className="text-primary" />
-              <span className={settingsUi.downloadText}>
-                <span className={settingsUi.downloadTitle}>{title}</span>
-                <span className={settingsUi.downloadDetail}>
-                  {detail}
-                  {browser === currentBrowser && ' · This browser'}
-                </span>
-              </span>
-              <ChevronRight size={16} strokeWidth={2.4} className={settingsUi.chevron} />
-            </a>
-          ))}
-        </section>
-        {steps ? (
-          <ol className={settingsUi.steps}>
-            {steps.map((step) => (
-              <li key={step}>{step}</li>
-            ))}
-          </ol>
-        ) : (
-          <p className={settingsUi.footer}>Pick your browser to download the extension and see how to install it.</p>
+        {!config.native && (
+          <>
+            <h2 className={settingsUi.sectionHeader}>Get the extension</h2>
+            <section className={settingsUi.group}>
+              {downloads.map(({ browser, title, detail, href, Icon }) => (
+                <a
+                  key={browser}
+                  className={settingsUi.download}
+                  href={href}
+                  download
+                  onClick={() => setChosen(browser)}
+                >
+                  <Icon size={28} className="text-primary" />
+                  <span className={settingsUi.downloadText}>
+                    <span className={settingsUi.downloadTitle}>{title}</span>
+                    <span className={settingsUi.downloadDetail}>
+                      {detail}
+                      {browser === currentBrowser && ' · This browser'}
+                    </span>
+                  </span>
+                  <ChevronRight size={16} strokeWidth={2.4} className={settingsUi.chevron} />
+                </a>
+              ))}
+            </section>
+            {steps ? (
+              <ol className={settingsUi.steps}>
+                {steps.map((step) => (
+                  <li key={step}>{step}</li>
+                ))}
+              </ol>
+            ) : (
+              <p className={settingsUi.footer}>Pick your browser to download the extension and see how to install it.</p>
+            )}
+          </>
         )}
 
         <h2 className={settingsUi.sectionHeader}>Integrations</h2>

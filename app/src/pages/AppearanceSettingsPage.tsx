@@ -1,4 +1,4 @@
-﻿import { lazy, Suspense, useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { AudioLines, ChevronRight, Gauge, Layers, Link2, Palette, PenTool, Quote, ShieldCheck } from 'lucide-react';
 import { config } from '@/config';
 import { PageHeader } from '@/components/PageHeader';
@@ -235,7 +235,10 @@ export default function AppearanceSettingsPage() {
           </div>
         </section>
 
-        {!config.desktop && (
+        {/* Extension host-permission grant: the Android shell has no extension
+            to grant anything to (desktop fetches directly too), so the row is a
+            browser affordance only. */}
+        {!config.desktop && !config.native && (
           <section className={`${settingsUi.group} mt-3`}>
             <div className={settingsUi.integration}>
               <span className={settingsUi.rowIcon} aria-hidden="true"><ShieldCheck size={18} /></span>

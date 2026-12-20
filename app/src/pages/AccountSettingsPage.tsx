@@ -16,7 +16,9 @@ import { settingsUi } from './settingsStyles';
 
 function youtubeText(auth: ReturnType<typeof useYtAuth>): string {
   if (auth.state === 'checking') return 'Checking…';
-  if (auth.state === 'unavailable') return 'Needs the extension';
+  // The app plays through its own proxy — sign-in is the only extension part,
+  // so inside the shell the row reports playback, never an install prompt.
+  if (auth.state === 'unavailable') return config.native ? 'Playback ready · not signed in' : 'Needs the extension';
   const { browserSignedIn, connected, active } = auth.auth;
   if (!browserSignedIn) return 'Not signed in';
   if (!connected) return 'Disconnected';
@@ -50,18 +52,22 @@ export default function AccountSettingsPage() {
         <section className={settingsUi.group}>
           <div className={settingsUi.integration}>
             <Glyph Icon={SiYoutubemusic} color="#ffffff" ink="#ff0033" />
-            <span className={settingsUi.integrationName}>YouTube Music</span>
+            <span className={settingsUi.integrationName}>YouTube</span>
             <span className={settingsUi.value}>{youtubeText(yt)}</span>
           </div>
           <div className={settingsUi.integration}>
             <Glyph Icon={SiSpotify} color="#1ed760" />
             <span className={settingsUi.integrationName}>Spotify</span>
-            {present ? <SpotifyIntegration /> : <span className={settingsUi.value}>Needs the extension</span>}
+            {present ? (
+              <SpotifyIntegration />
+            ) : (
+              <span className={settingsUi.value}>{config.native ? 'Browser only' : 'Needs the extension'}</span>
+            )}
           </div>
           {present && discord.state === 'ready' && discord.discord.available && (
             <LinkRow to="/settings/discord" icon={<Glyph Icon={SiDiscord} color="#5865f2" />} title="Discord" value={discordText} />
           )}
-          {!config.desktop && (
+          {!config.desktop && !config.native && (
             <LinkRow
               to="/extension"
               icon={<Glyph Icon={MdOutlineExtension} color="#636366" />}
@@ -71,13 +77,11 @@ export default function AccountSettingsPage() {
           )}
         </section>
         <section className={`${settingsUi.group} mt-3 empty:hidden`}>
+          {/* The store writes local history only (historyReporting); the old
+              copy promised YouTube-side stats that no longer exist. */}
           <Toggle
-            label="Share Listening Activity to YouTube"
-            detail={
-              present && !extension.extension.info.capabilities.includes('yt.stats')
-                ? 'Update the Dechord extension to share: this version can’t send plays to YouTube.'
-                : 'Songs you play here go to your YouTube Music history and shape its recommendations.'
-            }
+            label="Save Listening History"
+            detail="Songs you play here are saved to your listening history and shape your recommendations."
             icon={<History size={18} />}
             checked={shareHistory}
             onChange={setShareHistory}

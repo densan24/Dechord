@@ -311,9 +311,11 @@ export function Sidebar() {
               </span>
             </button>
           )}
-          {!config.desktop && <AccountButton />}
+          {/* In the app the account sits in the row below; the "get the app"
+              link is for browsers, where it actually leads somewhere. */}
+          {!config.desktop && !config.native && <AccountButton />}
           <div className="flex items-center justify-between gap-2">
-            {config.desktop ? (
+            {config.desktop || config.native ? (
               <div className="min-w-0 flex-1">
                 <AccountButton />
               </div>
