@@ -76,14 +76,21 @@ jobs:
 
       # A release APK is signed when a keystore is configured, and built
       # unsigned otherwise (installable only after signing by hand).
+      # The secrets check lives in the script, not the `if`: GitHub rejects a
+      # workflow that reads `secrets` in an expression context, before any job
+      # starts (zero-job failed runs), so the whole Android workflow never ran.
       - name: Configure release signing
-        if: github.event_name == 'release' && secrets.ANDROID_KEYSTORE_BASE64 != ''
+        if: github.event_name == 'release'
         env:
           KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
+          if [ -z "$KEYSTORE" ]; then
+            echo "::notice::No ANDROID_KEYSTORE_BASE64 configured; the release APK stays unsigned."
+            exit 0
+          fi
           echo "$KEYSTORE" | base64 -d > android/android/dechord.jks
           cat > android/android/keystore.properties <<EOF
           storeFile=dechord.jks

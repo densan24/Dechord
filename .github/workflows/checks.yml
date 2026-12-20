@@ -22,6 +22,16 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # A workflow GitHub cannot accept fails as a run with zero jobs, before
+      # any step executes — so lint the workflow files themselves here. This is
+      # the regression test for that class of failure. Pinned and checksummed.
+      - name: Lint workflows
+        run: |
+          curl -sSLf -o actionlint.tgz https://github.com/rhysd/actionlint/releases/download/v1.7.7/actionlint_1.7.7_linux_amd64.tar.gz
+          echo '023070a287cd8cccd71515fedc843f1985bf96c436b7effaecce67290e7e0757  actionlint.tgz' | sha256sum -c -
+          tar -xzf actionlint.tgz actionlint
+          ./actionlint
+
       # The pnpm version comes from package.json's packageManager.
       - uses: pnpm/action-setup@v4
 
