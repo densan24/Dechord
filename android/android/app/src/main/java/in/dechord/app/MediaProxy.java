@@ -48,15 +48,20 @@ public class MediaProxy extends NanoHTTPD {
         super("127.0.0.1", 0);
     }
 
-    /** Starts the proxy (idempotent) and remembers it for the plugin. */
-    public static synchronized void start() throws IOException {
+    /**
+     * Starts the proxy (idempotent) and remembers it for the plugin.
+     * Named to not collide with NanoHTTPD's instance start(): a static method
+     * cannot override an inherited instance method, and javac rejects it.
+     */
+    public static synchronized void startProxy() throws IOException {
         if (running != null) return;
         MediaProxy proxy = new MediaProxy();
         proxy.start(NanoHTTPD.SOCKET_READ_TIMEOUT, true);
         running = proxy;
     }
 
-    public static synchronized void stop() {
+    /** Stops the proxy if this process started one. See startProxy() on names. */
+    public static synchronized void stopProxy() {
         if (running == null) return;
         running.stop();
         running = null;

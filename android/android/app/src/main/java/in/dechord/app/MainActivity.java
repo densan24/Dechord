@@ -23,7 +23,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(DechordProxyPlugin.class);
         super.onCreate(savedInstanceState);
         try {
-            MediaProxy.start();
+            MediaProxy.startProxy();
         } catch (Exception error) {
             // Without the proxy the app still browses; playback may be refused.
             Log.e("Dechord", "proxy failed to start: " + error);
@@ -32,7 +32,7 @@ public class MainActivity extends BridgeActivity {
 
     @Override
     public void onDestroy() {
-        MediaProxy.stop();
+        MediaProxy.stopProxy();
         super.onDestroy();
     }
 }
