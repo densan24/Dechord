@@ -7,7 +7,7 @@ import { lyricsGet } from '@/lyrics/http';
 import { normalized } from './apple/artistPage';
 
 export const MAX_SIGNATURE_API_URL_LENGTH = 500;
-const USER_AGENT = 'Dechord/1.10.0 (Desktop; +https://github.com/TeamDechord/Dechord-PC)';
+const USER_AGENT = 'Dechord/1.10.0 (Desktop; +https://github.com/densan24/Dechord)';
 const PAPER_LUMINANCE = 0.92;
 const SCAN_WHITE_FRACTION = 0.55;
 

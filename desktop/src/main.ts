@@ -386,7 +386,7 @@ app.whenReady().then(async () => {
   await serveDesktopSettings();
   // Dechord Connect: phones running Dechord on this network (connect/manager.ts).
   serveConnect(() => mainWindow, fromPage);
-  // Software updates from TeamDechord/Dechord-PC's releases (updates.ts).
+  // Software updates from densan24/Dechord's releases (updates.ts).
   serveUpdates(() => mainWindow, fromPage);
 
   // The app's own folder in the user's Music directory, and its JSON config.

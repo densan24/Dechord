@@ -3,7 +3,7 @@ import { LATEST_RELEASE_API, isNewer, pickAsset, readRelease } from './updateRel
 
 const asset = (name: string, extra: Record<string, unknown> = {}) => ({
   name,
-  browser_download_url: `https://github.com/TeamDechord/Dechord-PC/releases/download/v1.12/${name}`,
+  browser_download_url: `https://github.com/densan24/Dechord/releases/download/v1.12/${name}`,
   state: 'uploaded',
   size: 100,
   digest: `sha256:${'a'.repeat(64)}`,
@@ -21,7 +21,7 @@ const ASSETS = [
 
 const release = (extra: Record<string, unknown> = {}) => ({
   tag_name: 'v1.12',
-  html_url: 'https://github.com/TeamDechord/Dechord-PC/releases/tag/v1.12',
+  html_url: 'https://github.com/densan24/Dechord/releases/tag/v1.12',
   body: '## What’s new\n- Updates',
   draft: false,
   prerelease: false,
@@ -30,8 +30,8 @@ const release = (extra: Record<string, unknown> = {}) => ({
 });
 
 describe('updateRelease', () => {
-  it('reads releases from the Dechord-PC repository only', () => {
-    expect(LATEST_RELEASE_API).toBe('https://api.github.com/repos/TeamDechord/Dechord-PC/releases/latest');
+  it('reads releases from this repository only', () => {
+    expect(LATEST_RELEASE_API).toBe('https://api.github.com/repos/densan24/Dechord/releases/latest');
   });
 
   it('compares versions numerically, padding missing parts', () => {
@@ -73,7 +73,7 @@ describe('updateRelease', () => {
   it('offers a newer release with its notes and installer', () => {
     expect(readRelease(release(), '1.11.0', 'nsis', 'x64')).toEqual({
       version: '1.12',
-      releaseUrl: 'https://github.com/TeamDechord/Dechord-PC/releases/tag/v1.12',
+      releaseUrl: 'https://github.com/densan24/Dechord/releases/tag/v1.12',
       notes: '## What’s new\n- Updates',
       asset: expect.objectContaining({ name: 'Dechord-1.12.0-win-x64.exe' }),
     });
@@ -92,6 +92,6 @@ describe('updateRelease', () => {
   it('still offers a release without an installer for this machine, for its release page', () => {
     const update = readRelease(release({ assets: [] }), '1.11.0', 'nsis', 'x64');
     expect(update?.asset).toBeNull();
-    expect(update?.releaseUrl).toContain('TeamDechord/Dechord-PC');
+    expect(update?.releaseUrl).toContain('densan24/Dechord');
   });
 });

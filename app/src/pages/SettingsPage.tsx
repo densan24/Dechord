@@ -59,9 +59,9 @@ function ConnectLinkRow() {
 
 const DESKTOP_DETAIL = desktop?.platform === 'darwin' ? 'Menu bar' : 'System tray';
 const DEVELOPER_HREF = 'https://github.com/kushagrasinghx';
-const DESKTOP_DEVELOPER_HREF = 'https://github.com/TeamDechord/Dechord-PC/graphs/contributors';
+const DESKTOP_DEVELOPER_HREF = 'https://github.com/densan24/Dechord/graphs/contributors';
 const COLOPHON_LINKS = [
-  { label: 'GitHub', href: 'https://github.com/TeamDechord/Dechord-PC' },
+  { label: 'GitHub', href: 'https://github.com/densan24/Dechord' },
   { label: 'Developer', href: desktop || config.desktop ? DESKTOP_DEVELOPER_HREF : DEVELOPER_HREF },
   { label: 'Discord', href: 'https://discord.gg/pDdKfrdHY6' },
   { label: 'Website', href: 'https://dechord.kushagrasingh.in/' },
