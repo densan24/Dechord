@@ -7,7 +7,7 @@ import { closeUpdateDialog, useSoftwareUpdate, useUpdateDialog } from './softwar
 /**
  * The desktop app's Software Update popup, the Android app's
  * UpdateAvailableDialog: it opens by itself once per session for each new
- * release of TeamDechord/Dechord-PC, and the sidebar's Update row opens it
+ * release of densan24/Dechord, and the sidebar's Update row opens it
  * again. Download Now fetches this machine's installer (progress fills the
  * bar), then Install Now runs it. Closing it never cancels a download.
  */

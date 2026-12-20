@@ -25,3 +25,12 @@ This is the durable technical learning log for Arena and ChatGPT. Record verifie
 - **Regression coverage:** PR handoff includes head SHA; merge operation uses expected head SHA; post-merge main checks are inspected.
 - **Caveats:** GitHub comments and ROOM.md provide durable handoffs but do not automatically wake or control Arena's private session.
 - **Evidence:** ROOM.md section 12, added 2026-12-18.
+
+### 2026-12-20 — Same-directory filenames must not differ only by case
+- **Area:** build tooling / cross-platform CI.
+- **Symptom:** Desktop macOS and Windows failed with `[MISSING_EXPORT] "Banner" is not exported by "../app/src/shell/Banner.ts"` while Linux and Checks stayed green on the same commit (`4af2e24`).
+- **Verified cause:** a new `app/src/shell/banner.ts` collides case-insensitively with the existing `Banner.tsx`. On case-insensitive filesystems, `import … from './Banner'` resolved to `banner.ts` (`.ts` is tried before `.tsx`), which does not export `Banner`. Linux runners are case-sensitive, so they resolved `Banner.tsx` correctly — which is exactly why local Linux verification could not catch it.
+- **Fix / decision:** renamed to `bannerKind.ts` (`6912691`). New filenames must be checked against existing basenames lowercased, in the same directory, before committing. A same-dir check script: group paths by `dirname|lowercase(basename)` and assert no duplicates.
+- **Regression coverage:** CI Desktop matrix (Windows/macOS/Linux) on every PR — never treat Linux-only green as sufficient for a new file.
+- **Caveats:** imports themselves are case-correct; the failure only appears on case-insensitive hosts, so typecheck/tests on Linux stay green.
+- **Evidence:** PR #10, commits `4af2e24` (red) → `6912691` (green), run 50640732330.

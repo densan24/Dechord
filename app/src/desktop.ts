@@ -278,7 +278,7 @@ interface DesktopApi {
   };
 }
 
-/** A release of TeamDechord/Dechord-PC newer than this app (desktop/src/updateRelease.ts). */
+/** A release of densan24/Dechord newer than this app (desktop/src/updateRelease.ts). */
 export interface AvailableUpdate {
   version: string;
   releaseUrl: string;

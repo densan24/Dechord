@@ -10,7 +10,7 @@ import { LATEST_RELEASE_API, RELEASES_PAGE, readRelease, type AvailableUpdate, t
 
 /**
  * Software updates, as the Android app does them (AppUpdateChecker): the
- * latest release of TeamDechord/Dechord-PC is checked shortly after launch
+ * latest release of densan24/Dechord is checked shortly after launch
  * and every few hours while the app stays open, and the page asks the user
  * (app/src/shell/UpdateDialog.tsx). The installer for this machine is
  * downloaded into the app's own folder, checked against the size and SHA-256

@@ -44,12 +44,16 @@ export function useExtension(): ExtensionStatus {
     staleTime: 30_000,
     gcTime: Infinity,
     retry: false,
+    // Never ping inside the Android shell: no extension can exist in a
+    // WebView, and the miss/recheck loop would poll for one forever.
+    enabled: !config.native,
     // Re-pinged when the tab comes back, so an extension updated or reloaded
     // meanwhile reports its new version (useExtensionUpdate).
     refetchOnWindowFocus: true,
     refetchInterval: (q) =>
       q.state.data === null ? (q.state.dataUpdateCount <= RECHECKS ? RECHECK_MS : SLOW_RECHECK_MS) : false,
   });
+  if (config.native) return { state: 'missing' };
   if (query.isPending) return { state: 'checking' };
   if (!query.data) return { state: 'missing' };
   return { state: 'present', extension: query.data };

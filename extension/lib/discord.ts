@@ -30,7 +30,7 @@ declare const __DISCORD_PRESENCE__: boolean;
 export const APPLICATION_ID = '1543679166967193620';
 const GATEWAY = 'wss://gateway.discord.gg/?v=9&encoding=json';
 const API = 'https://discord.com/api/v9';
-const PROJECT_URL = 'https://github.com/TeamDechord/Dechord-PC';
+const PROJECT_URL = 'https://github.com/densan24/Dechord';
 const DEFAULT_BUTTON_1 = 'Listen on YouTube Music';
 const DEFAULT_BUTTON_2 = 'Visit Dechord';
 const APP_NAME = 'Dechord';

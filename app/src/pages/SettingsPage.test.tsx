@@ -73,11 +73,11 @@ describe('SettingsPage colophon', () => {
 
     const githubLink = Array.from(footer!.querySelectorAll('a')).find((a) => a.textContent === 'GitHub')!;
     act(() => githubLink.click());
-    expect(mockOpenExternal).toHaveBeenCalledWith('https://github.com/TeamDechord/Dechord-PC');
+    expect(mockOpenExternal).toHaveBeenCalledWith('https://github.com/densan24/Dechord');
 
     const devLink = Array.from(footer!.querySelectorAll('a')).find((a) => a.textContent === 'Developer')!;
     act(() => devLink.click());
-    expect(mockOpenExternal).toHaveBeenCalledWith('https://github.com/TeamDechord/Dechord-PC/graphs/contributors');
+    expect(mockOpenExternal).toHaveBeenCalledWith('https://github.com/densan24/Dechord/graphs/contributors');
 
     const input = host.querySelector('input[aria-label="Search settings"]') as HTMLInputElement;
     act(() => {

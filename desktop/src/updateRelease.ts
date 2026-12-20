@@ -4,12 +4,12 @@
  * of its installers this machine takes. updates.ts does the fetching,
  * downloading and installing.
  *
- * Releases come from this repository only (TeamDechord/Dechord-PC): the
- * Android app's releases in kushagrasinghx/Dechord carry their own
- * version numbers and never a desktop installer to update to.
+ * Releases come from this repository only (densan24/Dechord): the Android
+ * app's releases live here too, and their tags never carry a desktop
+ * installer to update to.
  */
 
-export const UPDATE_REPO = 'TeamDechord/Dechord-PC';
+export const UPDATE_REPO = 'densan24/Dechord';
 export const LATEST_RELEASE_API = `https://api.github.com/repos/${UPDATE_REPO}/releases/latest`;
 export const RELEASES_PAGE = `https://github.com/${UPDATE_REPO}/releases/latest`;
 
