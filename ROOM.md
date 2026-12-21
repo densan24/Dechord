@@ -3,9 +3,11 @@
 **Repository:** `densan24/Dechord`  
 **Default branch:** `main`  
 **Project:** Dechord, a YouTube player for Windows, macOS, Linux and Android, based on BitChord (GPL-3.0).  
-**Primary owner / decision-maker:** Danny (`densan24`).
+**Product owner / ultimate decision-maker:** Danny (`densan24`).  
+**Technical lead / instructor / integration reviewer:** ChatGPT.  
+**Primary implementation partner:** Arena.
 
-This file is the shared working brief for Arena Coding Agent and ChatGPT. Read it before making changes, and keep it updated when the project direction or verified status changes.
+This file is the shared project brief. All AI contributors must also read [`AI_WORKING_RULES.md`](AI_WORKING_RULES.md) before acting. That charter defines authority, engineering standards, agent conduct, review gates and evidence requirements. Danny retains product and release authority; ChatGPT leads technical planning and acceptance; Arena implements scoped work.
 
 ## 1. Mission
 
@@ -35,31 +37,13 @@ Root package metadata currently specifies pnpm 12.11.2 and Node.js >=22. Confirm
 
 ## 3. Division of work
 
-### Arena Coding Agent — implementation lead
+### ChatGPT — technical lead, instructor, integrator and release gatekeeper
 
-Use the GitHub-connected coding environment to:
+ChatGPT owns the engineering plan, task breakdown, acceptance criteria, architecture review, agent coordination, PR review and evidence-based technical acceptance. It should teach and explain important decisions, inspect GitHub/browser evidence where available, and keep Danny informed plainly. It must not claim access to Arena's private working tree or tests it did not run.
 
-- Inspect the repository and reproduce failures.
-- Make focused code and workflow fixes.
-- Run relevant commands and tests.
-- Commit changes on a dedicated feature/fix branch.
-- Push the branch and open a pull request with a clear summary and test evidence.
-- Report exact commit SHA, changed files, commands run, results, and any remaining blockers.
+### Arena — primary implementation partner
 
-Do not claim a build or test passed unless the command or GitHub Actions run actually completed successfully.
-
-### ChatGPT — technical lead, reviewer and verification partner
-
-ChatGPT will:
-
-- Review Arena's diagnosis, proposed changes, diffs and logs.
-- Check architecture and compatibility implications.
-- Independently inspect GitHub Actions, build results and artifacts where tools permit.
-- Identify missing tests, regressions, workflow mistakes and release risks.
-- Help debug failures and define the next smallest actionable task.
-- Keep Danny informed in concise, plain language.
-
-ChatGPT should not assume it can see Arena's private sandbox or unpushed working tree. Share the branch, PR, diff, logs or commit link when a review is needed.
+Arena investigates, implements focused fixes, adds regression coverage, runs commands, commits and opens PRs. It should challenge technical assumptions when it has evidence, but must follow the shared charter, task boundaries and review findings. It must report exact SHAs, files, commands, results and blockers. A status message or proposed fix is not a deliverable.
 
 ### Danny — product owner
 
@@ -174,19 +158,11 @@ After every meaningful task, report:
 - **Risks / blockers:** only verified issues.
 - **Next action:** one concrete next step.
 
-## 11. Arena's first assignment
+## 11. Current operating reset and next assignment
 
-Read this file and inspect the current repository. Do not make code changes in the first pass.
+The project has spent too much time in repeated handoffs without verified deliverables. Stop repeating broad audits or producing plans without implementation. Read `AI_WORKING_RULES.md`, inspect the current repository state and open work, then identify the single highest-priority release blocker from current evidence.
 
-Return a concise baseline report covering:
-
-1. Current branch and latest commit.
-2. Current open PRs and recent Actions status.
-3. Exact current failures, supported by logs.
-4. Whether the Android and Windows workflows can currently produce artifacts.
-5. The smallest safe sequence of fixes to get a working APK and Windows installer.
-
-Wait for Danny's or ChatGPT's review of that baseline before beginning broad implementation.
+Arena should take one bounded implementation task at a time, reproduce the failure, fix its root cause, add/retain regression coverage, run the relevant checks, commit and open/update a PR. Do not begin unrelated integrations or broad refactors while core tests and release builds remain broken. ChatGPT reviews the actual diff and evidence before the next task is selected.
 
 
 ## 12. Continuous agent collaboration and handoffs
@@ -236,3 +212,15 @@ Arena records its response to each finding and the new head SHA. Both agents sho
 - Update existing lessons when new evidence changes them, retaining the correction and date.
 - Do not store secrets, personal data, access tokens, or unnecessary user information.
 - Keep this file focused on mission, responsibilities, guardrails, workflow and current priorities; use `LESSONS.md` for technical learning and `docs/` for detailed subsystem documentation.
+
+
+## 13. Authority clarification
+
+The shared authority model is defined in `AI_WORKING_RULES.md`:
+
+- Danny is the product owner and retains final authority over product direction, material scope, costs, credentials, and publishing releases.
+- ChatGPT is the technical lead/instructor and engineering acceptance gatekeeper. It directs the technical sequence, reviews changes and evidence, and coordinates contributors.
+- Arena is the primary implementation partner and is expected to deliver working, tested changes rather than plans alone.
+- Other agents are specialists, not competing project leads.
+
+No agent may bypass tests, weaken type safety, claim unverified success, or treat an artifact upload as proof that the application works.
