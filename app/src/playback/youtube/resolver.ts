@@ -1,4 +1,5 @@
 import type { ApiResponse, Innertube, YT } from 'youtubei.js/web';
+import { config } from '@/config';
 import { withTimeout } from '@/lib/withTimeout';
 import { trackLog } from '../trackLog';
 import { botguard } from './botguard';
@@ -118,12 +119,27 @@ export function excludeClient(videoId: string, client: PlayerClientName, why: st
 /** Debug override (Debug page): localStorage "dechord:debug:clients" = "YTMUSIC,WEB". */
 export const DEBUG_CLIENTS_KEY = 'dechord:debug:clients';
 
+/**
+ * Platforms that can reach googlevideo themselves (the desktop app's header
+ * rules, the Android MediaProxy) lead with the direct-URL client, the way
+ * Anora — the native BitChord port — does: it plays VISIONOS/ANDROID_VR
+ * direct URLs with no SABR and no BotGuard at all, and ships doing it.
+ * SABR-first on these platforms dragged the BotGuard mint and the Shaka
+ * media pipeline into every tap, where one stalled session left the track
+ * loading forever. WEB/MWEB stay as fallbacks for tracks VISIONOS refuses.
+ * The browser keeps WEB first: it cannot fetch googlevideo directly (CORS),
+ * so SABR is its only path.
+ */
+const DIRECT_FIRST_ORDER: readonly PlayerClientName[] = ['VISIONOS', 'WEB', 'MWEB'];
+
 function clientOrder(): readonly PlayerClientName[] {
   const forced = localStorage.getItem(DEBUG_CLIENTS_KEY)
     ?.split(',')
     .map((c) => c.trim())
     .filter((c): c is PlayerClientName => (CLIENT_ORDER as readonly string[]).includes(c));
-  return forced?.length ? forced : CLIENT_ORDER;
+  if (forced?.length) return forced;
+  if (config.desktop || config.native) return DIRECT_FIRST_ORDER;
+  return CLIENT_ORDER;
 }
 
 /**
