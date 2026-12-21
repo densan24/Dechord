@@ -1,4 +1,5 @@
 import type { ApiResponse, Innertube, YT } from 'youtubei.js/web';
+import { withTimeout } from '@/lib/withTimeout';
 import { trackLog } from '../trackLog';
 import { botguard } from './botguard';
 
@@ -160,24 +161,39 @@ export function onSessionChanged() {
  * (measured 2026-10-15: 4 of 4 VISIONOS URLs refused a range past that point
  * with it, 0 of 4 without; the browser saw the same wall over SABR).
  */
+/**
+ * Every await inside a player request is network-bound (the WebPO mint's
+ * BotGuard setup, then the POST itself) and none of them times out on its own:
+ * a stalled connection used to leave the track on "loading" forever — and the
+ * shared BotGuard init made it every later track's stall too. Bound the whole
+ * request; the caller's per-client catch excludes the client and moves on.
+ */
+const PLAYER_REQUEST_TIMEOUT_MS = 15_000;
+
 export async function playerRequest(
   yt: Innertube,
   videoId: string,
   client: PlayerClientName,
   reloadPlaybackContext?: unknown,
 ): Promise<ApiResponse> {
-  const poToken = await playerRequestToken(yt, client);
-  return yt.actions.execute('/player', {
-    ...(poToken && { serviceIntegrityDimensions: { poToken } }),
-    videoId,
-    contentCheckOk: true,
-    racyCheckOk: true,
-    client,
-    playbackContext: {
-      contentPlaybackContext: { signatureTimestamp: yt.session.player?.signature_timestamp },
-      ...(reloadPlaybackContext !== undefined && { reloadPlaybackContext }),
-    },
-  });
+  return withTimeout(
+    (async () => {
+      const poToken = await playerRequestToken(yt, client);
+      return yt.actions.execute('/player', {
+        ...(poToken && { serviceIntegrityDimensions: { poToken } }),
+        videoId,
+        contentCheckOk: true,
+        racyCheckOk: true,
+        client,
+        playbackContext: {
+          contentPlaybackContext: { signatureTimestamp: yt.session.player?.signature_timestamp },
+          ...(reloadPlaybackContext !== undefined && { reloadPlaybackContext }),
+        },
+      });
+    })(),
+    PLAYER_REQUEST_TIMEOUT_MS,
+    `player request timed out (${client})`,
+  );
 }
 
 /** Why a playability status is a verdict on the track rather than on the client, or null if it isn't. */

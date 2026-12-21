@@ -15,9 +15,13 @@ import type { IBotguardClientSideBgChallenge, WebPoSignalOutput } from 'bgutils-
 import type { WebPoMinter } from 'bgutils-js/webpo';
 import { config } from '@/config';
 import { getBridge } from '@/extension/bridge';
+import { withTimeout } from '@/lib/withTimeout';
 import { timed, trackLog } from '../trackLog';
 
 const REQUEST_KEY = 'O43z0dpjhgX20SCx4KAo';
+
+/** Network calls in setup get this long; a stalled one must not wedge the shared init promise. */
+const FETCH_TIMEOUT_MS = 10_000;
 
 /** Renew the integrity token this long before its stated lifetime ends (PoTokenWebView: 10 minutes). */
 const RENEW_MARGIN_MS = 10 * 60_000;
@@ -68,6 +72,7 @@ class BotguardService {
       method: 'POST',
       headers,
       body: JSON.stringify([REQUEST_KEY]),
+      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
     });
     const challenge = parseChallengeData(await challengeResponse.json());
     if (!challenge) throw new Error('BotGuard returned no challenge');
@@ -96,8 +101,17 @@ class BotguardService {
     // Desktop/Android: the platform layer already carries YouTube's Origin on
     // a plain fetch, so no extension bridge is needed there.
     const integrityResponse: { status: number; body: string } = bridge
-      ? await bridge.call('yt.fetch', { url: integrityUrl, method: 'POST', headers, body: integrityBody })
-      : await fetch(integrityUrl, { method: 'POST', headers, body: integrityBody }).then(async (r) => ({
+      ? await withTimeout(
+          bridge.call('yt.fetch', { url: integrityUrl, method: 'POST', headers, body: integrityBody }),
+          FETCH_TIMEOUT_MS,
+          `GenerateIT timed out after ${FETCH_TIMEOUT_MS / 1000}s`,
+        )
+      : await fetch(integrityUrl, {
+          method: 'POST',
+          headers,
+          body: integrityBody,
+          signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+        }).then(async (r) => ({
           status: r.status,
           body: await r.text(),
         }));

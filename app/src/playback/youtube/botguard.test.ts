@@ -46,6 +46,9 @@ describe('botguard with no extension bridge', () => {
       expect(call[0]).toContain('/api/jnn/v1/Create');
       expect(call[1].method).toBe('POST');
       expect(String(call[1].body)).toContain('O43z0dpjhgX20SCx4KAo');
+      // A stalled challenge must abort: no signal means a wedged init promise
+      // and every later tap stuck on "loading".
+      expect(call[1].signal).toBeTruthy();
     }
   });
 
