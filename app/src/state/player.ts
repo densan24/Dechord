@@ -1,6 +1,7 @@
 import type { DetectedExtension } from '@dechord/shared/bridge';
 import { create } from 'zustand';
 import type { Track } from '@/data/music/types';
+import { config } from '@/config';
 import { extensionQueryKey } from '@/extension/useExtension';
 import { artworkAtPixels } from '@/lib/artwork';
 import { queryClient } from '@/lib/queryClient';
@@ -668,6 +669,11 @@ function syncAutomix() {
 }
 
 function extensionReady(): boolean {
+  // The desktop app and the Android shell are their own bridge (the same rule
+  // useYouTubeReady applies): neither has, nor can have, the extension. This
+  // gate used to demand one anyway, so every tap on both platforms failed in
+  // milliseconds with "YouTube playback needs the Dechord extension."
+  if (config.desktop || config.native) return true;
   const detected = queryClient.getQueryData<DetectedExtension | null>(extensionQueryKey);
   return !!detected?.info.capabilities.includes('yt');
 }

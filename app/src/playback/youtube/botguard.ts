@@ -13,10 +13,15 @@
 import type { BotGuardClient } from 'bgutils-js/botguard';
 import type { IBotguardClientSideBgChallenge, WebPoSignalOutput } from 'bgutils-js/shared-types';
 import type { WebPoMinter } from 'bgutils-js/webpo';
+import { config } from '@/config';
 import { getBridge } from '@/extension/bridge';
+import { withTimeout } from '@/lib/withTimeout';
 import { timed, trackLog } from '../trackLog';
 
 const REQUEST_KEY = 'O43z0dpjhgX20SCx4KAo';
+
+/** Network calls in setup get this long; a stalled one must not wedge the shared init promise. */
+const FETCH_TIMEOUT_MS = 10_000;
 
 /** Renew the integrity token this long before its stated lifetime ends (PoTokenWebView: 10 minutes). */
 const RENEW_MARGIN_MS = 10 * 60_000;
@@ -43,6 +48,15 @@ class BotguardService {
 
   private async setup(): Promise<void> {
     this.dispose();
+    // GenerateIT must carry YouTube's Origin. In a browser only the extension's
+    // fetch can send it; the desktop app's header rules and the Android proxy
+    // already stamp plain fetches with it. With none of those the rest of this
+    // setup (challenge, interpreter, WASM, snapshot) can only end in this same
+    // throw — fail fast instead of making every tap pay for doomed work.
+    const bridge = getBridge();
+    if (!bridge && !config.desktop && !config.native) {
+      throw new Error('BotGuard needs the extension to request an integrity token');
+    }
     const [{ buildURL, GOOG_API_KEY }, { BotGuardClient, parseChallengeData }, { WebPoMinter }] = await Promise.all([
       import('bgutils-js/utils'),
       import('bgutils-js/botguard'),
@@ -58,6 +72,7 @@ class BotguardService {
       method: 'POST',
       headers,
       body: JSON.stringify([REQUEST_KEY]),
+      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
     });
     const challenge = parseChallengeData(await challengeResponse.json());
     if (!challenge) throw new Error('BotGuard returned no challenge');
@@ -81,16 +96,31 @@ class BotguardService {
 
     const webPoSignalOutput: WebPoSignalOutput = [];
     const botguardResponse = await this.client.snapshot({ webPoSignalOutput });
-    const bridge = getBridge();
-    if (!bridge) throw new Error('BotGuard needs the extension to request an integrity token');
-    const integrityResponse = await bridge.call('yt.fetch', {
-      url: buildURL('GenerateIT', true),
-      method: 'POST',
-      headers,
-      body: JSON.stringify([REQUEST_KEY, botguardResponse]),
-    });
+    const integrityUrl = buildURL('GenerateIT', true);
+    const integrityBody = JSON.stringify([REQUEST_KEY, botguardResponse]);
+    // Desktop/Android: the platform layer already carries YouTube's Origin on
+    // a plain fetch, so no extension bridge is needed there.
+    const integrityResponse: { status: number; body: string } = bridge
+      ? await withTimeout(
+          bridge.call('yt.fetch', { url: integrityUrl, method: 'POST', headers, body: integrityBody }),
+          FETCH_TIMEOUT_MS,
+          `GenerateIT timed out after ${FETCH_TIMEOUT_MS / 1000}s`,
+        )
+      : await fetch(integrityUrl, {
+          method: 'POST',
+          headers,
+          body: integrityBody,
+          signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+        }).then(async (r) => ({
+          status: r.status,
+          body: await r.text(),
+        }));
     if (integrityResponse.status !== 200) throw new Error(`GenerateIT answered ${integrityResponse.status}`);
-    const [integrityToken, ttlSeconds] = JSON.parse(integrityResponse.body) as [string?, number?];
+    // [integrityToken, ttlSeconds, refreshThreshold] — slot 0 is the token and
+    // comes back null when YouTube withholds it (only a websafe fallback in
+    // slot 3), so destructure by position and fail loudly instead of minting
+    // with the wrong value.
+    const [integrityToken, ttlSeconds] = JSON.parse(integrityResponse.body) as [string | null, number?];
     if (!integrityToken) throw new Error(`No integrity token (interpreter ${challenge.interpreterHash})`);
 
     this.minter = await WebPoMinter.create({ integrityToken }, webPoSignalOutput);

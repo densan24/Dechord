@@ -51,6 +51,7 @@ const sectionHeader = 'mt-7 mb-2 type-subhead-emphasized uppercase text-secondar
 export default function DebugPage() {
   const [input, setInput] = useState('');
   const [filter, setFilter] = useState<'all' | 'current'>('current');
+  const [copied, setCopied] = useState(false);
   const lines = useTrackLog((s) => s.lines);
   const clear = useTrackLog((s) => s.clear);
   const playVideo = usePlayer((s) => s.playVideo);
@@ -110,6 +111,24 @@ export default function DebugPage() {
           <div className="flex gap-4 type-body text-key">
             <button onClick={() => setFilter(filter === 'all' ? 'current' : 'all')}>
               {filter === 'all' ? 'Show current track' : 'Show everything'}
+            </button>
+            <button
+              onClick={() => {
+                const text = shown
+                  .map((line) =>
+                    `${(line.t / 1000).toFixed(2)} ${line.level.toUpperCase()}${line.about ? ` ${line.about}` : ''} ${line.message}`,
+                  )
+                  .join('\n');
+                void navigator.clipboard
+                  .writeText(text)
+                  .then(() => {
+                    setCopied(true);
+                    setTimeout(() => setCopied(false), 1500);
+                  })
+                  .catch(() => undefined);
+              }}
+            >
+              {copied ? 'Copied' : 'Copy'}
             </button>
             <button onClick={clear}>Clear</button>
           </div>
