@@ -17,7 +17,34 @@
 const PROXIED = [/\.googlevideo\.com$/, /(^|\.)youtube\.com$/, /\.ytimg\.com$/, /\.ggpht\.com$/, /\.googleusercontent\.com$/];
 
 interface CapacitorBridge {
-  Plugins?: { DechordProxy?: { base: () => Promise<{ base: string }> } };
+  Plugins?: Record<string, Record<string, ((options?: unknown) => Promise<unknown>) | undefined> | undefined>;
+  nativePromise?: (plugin: string, method: string, options?: unknown) => Promise<unknown>;
+  addListener?: (plugin: string, event: string, callback: (data: unknown) => void) => unknown;
+}
+
+/**
+ * Calls a method on one of the APK's native plugins, or returns null when there is
+ * no Capacitor bridge (a browser, the desktop app).
+ *
+ * `Capacitor.Plugins.<Name>` only exists when `@capacitor/core` is bundled into the
+ * page, and this app doesn't bundle it — the injected native bridge only provides
+ * `nativePromise` / `addListener`. So go through those, and keep the `Plugins` path
+ * as a first choice for builds that do have it.
+ */
+export function nativeCall<T>(plugin: string, method: string, options?: unknown): Promise<T> | null {
+  const capacitor = (window as { Capacitor?: CapacitorBridge }).Capacitor;
+  const viaPlugins = capacitor?.Plugins?.[plugin]?.[method];
+  if (viaPlugins) return viaPlugins(options) as Promise<T>;
+  if (capacitor?.nativePromise) return capacitor.nativePromise(plugin, method, options ?? {}) as Promise<T>;
+  return null;
+}
+
+/** Subscribes to a native plugin's event. Returns false when there is no bridge. */
+export function nativeListen<T>(plugin: string, event: string, callback: (data: T) => void): boolean {
+  const capacitor = (window as { Capacitor?: CapacitorBridge }).Capacitor;
+  if (!capacitor?.addListener) return false;
+  capacitor.addListener(plugin, event, callback as (data: unknown) => void);
+  return true;
 }
 
 export interface NativeShell {
@@ -83,11 +110,10 @@ function patchXhr() {
  * network stack only when a shell answered.
  */
 export async function installNativeShell(): Promise<NativeShell | null> {
-  const capacitor = (window as { Capacitor?: CapacitorBridge }).Capacitor;
-  const plugin = capacitor?.Plugins?.DechordProxy;
-  if (!plugin) return null;
+  const pending = nativeCall<{ base: string }>('DechordProxy', 'base');
+  if (!pending) return null;
   try {
-    const { base } = await plugin.base();
+    const { base } = await pending;
     if (!base) return null;
     shell = { proxyBase: base };
     (window as { dechordNative?: boolean }).dechordNative = true;

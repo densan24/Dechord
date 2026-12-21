@@ -34,3 +34,13 @@ This is the durable technical learning log for Arena and ChatGPT. Record verifie
 - **Regression coverage:** CI Desktop matrix (Windows/macOS/Linux) on every PR — never treat Linux-only green as sufficient for a new file.
 - **Caveats:** imports themselves are case-correct; the failure only appears on case-insensitive hosts, so typecheck/tests on Linux stay green.
 - **Evidence:** PR #10, commits `4af2e24` (red) → `6912691` (green), run 50640732330.
+
+### 2026-12-21 — Android: plugin calls hardened via `nativePromise`; the APK gains a real media session
+- **Area:** Android shell (`app/src/shell/native.ts`, `app/src/shell/nativeMedia.ts`, `android/`).
+- **Symptom:** on the phone, no lock-screen / notification / quick-settings media player, and playback keeps failing.
+- **Verified (static, shipped `Dechord-11-merge-debug.apk`):** the web bundle does not include `@capacitor/core` (no `registerPlugin`), so the page must reach plugins through the injected Capacitor bridge; and the APK had no `MediaSession`/foreground service/notification at all — the manifest declared the permissions only. That absence is the "no media player" gap.
+- **Refuted by device evidence:** the claim that `Capacitor.Plugins.DechordProxy` was therefore `undefined`, so `installNativeShell()` returned null and the loopback proxy never installed. `window.dechordNative` is set only after `Plugins.DechordProxy.base()` resolves (`native.ts`), and native-shell detection was confirmed on a real phone with the PR #10 APK — that path did resolve. (Capacitor also injects per-plugin shims at runtime; they are generated in the dex, so a web-bundle grep cannot see them.)
+- **Fix / decision:** reach plugins through `nativeCall`/`nativeListen` (`Capacitor.nativePromise` / `addListener`, keeping the `Plugins` path when present) as hardening for either layout; add `PlaybackService` (MediaSession + media notification, foreground service) and `DechordMediaPlugin`; request `POST_NOTIFICATIONS`; Back moves the task to background instead of finishing the activity.
+- **Regression coverage:** `native.test.ts` covers the `nativePromise` path. Lock-screen behaviour is device-only; verify on a real phone.
+- **Caveats:** Java was not compiled locally (no Android SDK); CI is the first compile. Audio still plays in the WebView.
+- **Evidence:** branch `fix/android-media-session` (this PR).

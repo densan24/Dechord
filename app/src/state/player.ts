@@ -31,6 +31,7 @@ import { equalPowerCrossfade } from '@/playback/equalPowerFade';
 import { hasLocalDownload } from '@/playback/downloadedStore';
 import { useKaraoke } from '@/playback/karaoke/store';
 import { trackLog } from '@/playback/trackLog';
+import { onNativeMediaAction, reportNativeMedia } from '@/shell/nativeMedia';
 import type { LoadedTrack, SourceMergeResult, StreamStats, TrackMeta, YouTubeEngine } from '@/playback/youtube/engine';
 import type { AutomixGraph, AutoDJSnapshot } from '@/playback/automix';
 
@@ -2242,6 +2243,7 @@ function bindExclusiveEvents() {
       if ('mediaSession' in navigator) {
         navigator.mediaSession.playbackState = st.paused ? 'paused' : 'playing';
       }
+      pushNativeMedia();
       updatePositionState();
       ensureAutoplay();
     }
@@ -2329,9 +2331,11 @@ function bindElement(deck: Deck, n: number) {
   }
   element.addEventListener('play', () => {
     if (inFront() && 'mediaSession' in navigator) navigator.mediaSession.playbackState = 'playing';
+    if (inFront()) pushNativeMedia();
   });
   element.addEventListener('pause', () => {
     if (inFront() && 'mediaSession' in navigator) navigator.mediaSession.playbackState = 'paused';
+    if (inFront()) pushNativeMedia();
   });
 }
 
@@ -2339,7 +2343,36 @@ function bindElement(deck: Deck, n: number) {
 
 let handlersBound = false;
 
+/** Whether sound is (meant to be) coming out right now — what the media keys call "playing". */
+function soundingNow(): boolean {
+  return (
+    graph?.dj.loopMixing ||
+    (decks?.[active]?.engine.isExclusiveActive() ? !decks[active]!.engine.isPaused() : getAudio()?.paused === false)
+  ) === true;
+}
+
+/** Mirrors the player to the phone's lock screen / notification media card (Android shell only). */
+function pushNativeMedia() {
+  const track = usePlayer.getState().nowPlaying;
+  const front = decks?.[active] ?? null;
+  if (!track || !front) {
+    reportNativeMedia(null);
+    return;
+  }
+  const duration = front.engine.durationSec();
+  reportNativeMedia({
+    videoId: track.videoId,
+    title: track.title,
+    artist: track.artist,
+    artworkUrl: track.artworkUrl ? artworkAtPixels(track.artworkUrl, 512) : null,
+    playing: soundingNow(),
+    positionSec: front.engine.currentTimeSec(),
+    durationSec: Number.isFinite(duration) && duration > 0 ? duration : track.durationSec,
+  });
+}
+
 function updateMediaSession(track: NowPlaying | null) {
+  pushNativeMedia();
   if (!('mediaSession' in navigator)) return;
   const session = navigator.mediaSession;
   if (!track) {
@@ -2378,9 +2411,18 @@ function updateMediaSession(track: NowPlaying | null) {
   handle('seekforward', (details) => player().seek((getPlayhead()?.sec ?? 0) + (details.seekOffset ?? 10)));
   handle('previoustrack', () => player().previous());
   handle('nexttrack', () => player().next());
+  // The phone's own buttons (Android shell) do exactly what the keys above do.
+  onNativeMediaAction((action, seekSec) => {
+    if (action === 'play') !sounding() && player().togglePlay();
+    else if (action === 'pause') sounding() && player().togglePlay();
+    else if (action === 'next') player().next();
+    else if (action === 'previous') player().previous();
+    else if (action === 'seekto') player().seek(seekSec);
+  });
 }
 
 function updatePositionState() {
+  pushNativeMedia();
   const front = decks?.[active] ?? null;
   const audio = front?.audio ?? null;
   if (!front || !('mediaSession' in navigator)) return;

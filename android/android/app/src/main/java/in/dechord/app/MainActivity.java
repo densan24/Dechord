@@ -1,6 +1,9 @@
 package in.dechord.app;
 
 import android.os.Bundle;
+import android.webkit.WebView;
+
+import androidx.activity.OnBackPressedCallback;
 import android.util.Log;
 
 import com.getcapacitor.BridgeActivity;
@@ -15,12 +18,15 @@ import com.getcapacitor.BridgeActivity;
  *    Origin/Referer, which a WebView cannot set on an XHR — and a phone has no
  *    extension to do it. The proxy adds them; the page talks to 127.0.0.1.
  * 2. Register the plugin that tells the page the proxy's port.
+ * 3. Register DechordMediaPlugin, which drives the lock screen / notification
+ *    media controls (PlaybackService).
  */
 public class MainActivity extends BridgeActivity {
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
         registerPlugin(DechordProxyPlugin.class);
+        registerPlugin(DechordMediaPlugin.class);
         super.onCreate(savedInstanceState);
         try {
             MediaProxy.startProxy();
@@ -28,6 +34,20 @@ public class MainActivity extends BridgeActivity {
             // Without the proxy the app still browses; playback may be refused.
             Log.e("Dechord", "proxy failed to start: " + error);
         }
+
+        // Back on the first screen sends the app to the background instead of
+        // finishing the activity, which would destroy the WebView and stop the music.
+        getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
+            @Override
+            public void handleOnBackPressed() {
+                WebView web = getBridge() == null ? null : getBridge().getWebView();
+                if (web != null && web.canGoBack()) {
+                    web.goBack();
+                } else {
+                    moveTaskToBack(true);
+                }
+            }
+        });
     }
 
     @Override

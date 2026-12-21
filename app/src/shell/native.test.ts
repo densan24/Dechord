@@ -124,4 +124,13 @@ describe('installNativeShell', () => {
     new XMLHttpRequest().open('POST', 'https://api.example.com/v1/ping');
     expect(xhrOpens[1]).toBe('https://api.example.com/v1/ping');
   });
+
+  it('reaches the proxy through nativePromise when @capacitor/core is not bundled', async () => {
+    const nativePromise = vi.fn().mockResolvedValue({ base: BASE });
+    Object.assign(window, { Capacitor: { nativePromise } });
+    const shell = await installNativeShell();
+    expect(nativePromise).toHaveBeenCalledWith('DechordProxy', 'base', {});
+    expect(shell).toEqual({ proxyBase: BASE });
+    expect(win.dechordNative).toBe(true);
+  });
 });
