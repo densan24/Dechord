@@ -16,7 +16,7 @@ export function VolumeRow() {
   const level = system ?? (muted ? 0 : volume);
   return (
     <div className="flex h-11 items-center gap-3 text-secondary">
-      <VolumeIcon level={0} size={16} />
+      <VolumeIcon level={0.25} size={16} />
       <input
         className={`h-11 min-w-0 flex-1 cursor-pointer appearance-none bg-transparent ${rangeLook}`}
         type="range"
