@@ -74,6 +74,13 @@ export type RepeatMode = 'off' | 'all' | 'one';
 /** Crossfade lengths offered, in seconds; 0 is off. */
 export const CROSSFADE_CHOICES = [0, 3, 6, 9, 12] as const;
 
+/** Playback speed's range, pitch kept. */
+export const SPEED_MIN = 0.5;
+export const SPEED_MAX = 2;
+export const SPEED_STEP = 0.05;
+export const clampSpeed = (speed: number): number =>
+  Number.isFinite(speed) ? Math.round(Math.min(SPEED_MAX, Math.max(SPEED_MIN, speed)) * 100) / 100 : 1;
+
 interface Settings {
   shuffle: boolean;
   repeat: RepeatMode;
@@ -82,6 +89,8 @@ interface Settings {
   volume: number;
   muted: boolean;
   crossfadeSec: number;
+  /** Playback speed; speedHold() keeps it at 1× where clocks assume real time. */
+  speed: number;
   /** AutoMix: beat-matched, phrase-aligned DJ blends between tracks (playback/automix). Overrides crossfadeSec. */
   automix: boolean;
   /** AutoMix's blend length, in bars: a maximum, shortened for weak beat grids. */
@@ -149,6 +158,7 @@ interface PlayerState extends Settings {
   setVolume: (volume: number) => void;
   toggleMute: () => void;
   setCrossfade: (seconds: number) => void;
+  setSpeed: (speed: number) => void;
   setAutomix: (on: boolean) => void;
   setAutomixBars: (bars: number) => void;
   setShowNerdStats: (on: boolean) => void;
@@ -166,6 +176,7 @@ const DEFAULT_SETTINGS: Settings = {
   volume: 1,
   muted: false,
   crossfadeSec: 0,
+  speed: 1,
   automix: false,
   automixBars: 16,
   showNerdStats: false,
@@ -175,18 +186,19 @@ const DEFAULT_SETTINGS: Settings = {
 
 function loadSettings(): Settings {
   try {
-    return { ...DEFAULT_SETTINGS, ...(JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? '{}') as Partial<Settings>) };
+    const saved = { ...DEFAULT_SETTINGS, ...(JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? '{}') as Partial<Settings>) };
+    return { ...saved, speed: clampSpeed(saved.speed) };
   } catch {
     return DEFAULT_SETTINGS;
   }
 }
 
 function saveSettings(state: Settings) {
-  const { shuffle, repeat, autoplay, volume, muted, crossfadeSec, automix, automixBars, showNerdStats, preferMusicOnly, syncSong } =
+  const { shuffle, repeat, autoplay, volume, muted, crossfadeSec, speed, automix, automixBars, showNerdStats, preferMusicOnly, syncSong } =
     state;
   localStorage.setItem(
     SETTINGS_KEY,
-    JSON.stringify({ shuffle, repeat, autoplay, volume, muted, crossfadeSec, automix, automixBars, showNerdStats, preferMusicOnly, syncSong }),
+    JSON.stringify({ shuffle, repeat, autoplay, volume, muted, crossfadeSec, speed, automix, automixBars, showNerdStats, preferMusicOnly, syncSong }),
   );
 }
 
@@ -403,6 +415,7 @@ function getDecks(): Promise<Deck[]> {
       return deck;
     });
     applyVolumes();
+    applySpeed();
     bindExclusiveEvents();
     // For browser-driven tests: the elements aren't in the DOM.
     if (import.meta.env.DEV) Object.defineProperty(window, '__bcAudio', { get: getAudio, configurable: true });
@@ -437,6 +450,35 @@ export function pauseForSleep(): void {
   if (prefetching) prefetching.startPlay = false;
   if (status === 'playing' || status === 'buffering' || (audio && !audio.paused)) usePlayer.getState().togglePlay();
   else if (status === 'loading') usePlayer.setState({ status: 'paused' });
+}
+
+/** Why playback runs at 1× whatever the chosen speed, if it does: those clocks assume real time. */
+export function speedHold(): 'Listen Together' | 'Karaoke' | 'Bit-Perfect' | null {
+  if (inParty()) return 'Listen Together';
+  if (useKaraoke.getState().on) return 'Karaoke';
+  if (decks?.[active]?.engine.isExclusiveActive()) return 'Bit-Perfect';
+  return null;
+}
+
+export function effectiveSpeed(): number {
+  return speedHold() ? 1 : usePlayer.getState().speed;
+}
+
+let appliedSpeed = 1;
+
+/**
+ * The speed on both decks, pitch kept, loads included (a load resets to
+ * defaultPlaybackRate). At 1× twice running it leaves the decks alone: Automix
+ * may be steering them.
+ */
+function applySpeed() {
+  const rate = effectiveSpeed();
+  if (rate === 1 && appliedSpeed === 1) return;
+  appliedSpeed = rate;
+  for (const { audio } of decks ?? []) {
+    audio.defaultPlaybackRate = rate;
+    audio.playbackRate = rate;
+  }
 }
 
 /** Bit-Perfect has no gain to turn down: Mute holds the hardware while the player still reads as playing. */
@@ -499,6 +541,8 @@ function ensureAutomix(): Promise<AutomixGraph | null> {
           if (partyHooks?.inParty()) return null;
           // Nor under Karaoke: the cut runs on the front deck only (the setting stays as it is).
           if (useKaraoke.getState().on) return null;
+          // Nor at another speed: beat grids and blend schedules assume 1×.
+          if (effectiveSpeed() !== 1) return null;
           const { queue, index, status } = usePlayer.getState();
           const entry = queue[index];
           return entry && status === 'playing' ? queued(entry) : null;
@@ -628,6 +672,9 @@ useKaraoke.subscribe((state, before) => {
   karaokeSong = state.on ? (usePlayer.getState().nowPlaying?.videoId ?? null) : null;
   stopKaraoke?.();
   stopKaraoke = null;
+  // Karaoke plays at 1×; off again, the chosen speed returns (and Automix waits it out).
+  applySpeed();
+  if (usePlayer.getState().speed !== 1) syncAutomix();
   if (!state.on) return;
   void import('@/playback/karaoke/session').then(({ startKaraoke }) => {
     if (useKaraoke.getState().on && !stopKaraoke) stopKaraoke = startKaraoke();
@@ -649,7 +696,7 @@ function syncAutomix() {
   automixDeferred = false;
   // A party never mixes, as on the phone (CrossfadeController.mixingHeld): every
   // member would start the next track at a moment of their own.
-  if (!automix || inParty() || decks?.[active]?.engine.isExclusiveActive()) {
+  if (!automix || inParty() || decks?.[active]?.engine.isExclusiveActive() || effectiveSpeed() !== 1) {
     graph?.dj.stop();
     return;
   }
@@ -662,7 +709,8 @@ function syncAutomix() {
   }
   void ensureAutomix().then((g) => {
     const current = usePlayer.getState();
-    if (!g || !current.automix || inParty() || (current.status !== 'playing' && current.status !== 'buffering')) return;
+    if (!g || !current.automix || inParty() || effectiveSpeed() !== 1) return;
+    if (current.status !== 'playing' && current.status !== 'buffering') return;
     void g.ctx.resume();
     g.dj.transitionBars = current.automixBars;
     g.dj.start();
@@ -829,6 +877,7 @@ export function setPartyHooks(hooks: PartyHooks | null): void {
  */
 export function syncPartyMixing(): void {
   syncAutomix();
+  applySpeed();
 }
 const intent = () => partyHooks?.onIntent();
 
@@ -1237,6 +1286,16 @@ export const usePlayer = create<PlayerState>()((set, get) => ({
     set({ crossfadeSec, automix: false });
     saveSettings(get());
     syncAutomix();
+  },
+
+  setSpeed(speed) {
+    const next = clampSpeed(speed);
+    if (next === get().speed) return;
+    set({ speed: next });
+    saveSettings(get());
+    // Automix first: stopping a blend resets the decks' rate.
+    syncAutomix();
+    applySpeed();
   },
 
   setAutomix(automix) {
@@ -1783,7 +1842,8 @@ function maybeCrossfade() {
   if (inParty()) return;
   const front = decks[active]!;
   if (front.engine.isExclusiveActive()) return;
-  const remaining = front.audio.duration - front.audio.currentTime;
+  // The fade runs on the wall clock, the song's seconds pass at the speed.
+  const remaining = (front.audio.duration - front.audio.currentTime) / (front.audio.playbackRate || 1);
   if (!Number.isFinite(remaining) || remaining > state.crossfadeSec || remaining < 1) return;
   const plan = planNext(true);
   if (!plan || plan.kind !== 'index') return;
@@ -1844,7 +1904,8 @@ function maybeCrossfade() {
       applyTrack(track, entry.track);
       afterTrackStarted();
 
-      const length = Math.max(0.5, Math.min(from.audio.duration - from.audio.currentTime, usePlayer.getState().crossfadeSec)) * 1000;
+      const left = (from.audio.duration - from.audio.currentTime) / (from.audio.playbackRate || 1);
+      const length = Math.max(0.5, Math.min(left, usePlayer.getState().crossfadeSec)) * 1000;
       const started = performance.now();
       const step = () => {
         if (!fade || fade.token !== token) return;
@@ -2215,6 +2276,7 @@ function bindExclusiveEvents() {
   exclusiveBound = true;
   desktop.exclusiveAudio.onStateChange((st) => {
     usePlayer.setState({ exclusiveState: st });
+    applySpeed();
     const front = decks?.[active] ?? null;
     if (front?.engine.isExclusiveActive()) {
       front.engine.syncExclusiveSnapshot(st);
@@ -2308,6 +2370,7 @@ function bindElement(deck: Deck, n: number) {
     if (status === 'playing') syncAutomix();
   };
   element.addEventListener('playing', () => {
+    applySpeed();
     set('playing');
     if (inFront() && automixDeferred) syncAutomix();
   });
@@ -2368,6 +2431,7 @@ function pushNativeMedia() {
     playing: soundingNow(),
     positionSec: front.engine.currentTimeSec(),
     durationSec: Number.isFinite(duration) && duration > 0 ? duration : track.durationSec,
+    rate: front.engine.isExclusiveActive() ? 1 : front.audio.playbackRate || 1,
   });
 }
 

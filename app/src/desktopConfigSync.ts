@@ -26,6 +26,7 @@ export function startConfigSync(): (() => void) | undefined {
         volume: s.volume,
         muted: s.muted,
         crossfadeSec: s.crossfadeSec,
+        speed: s.speed,
         automix: s.automix,
         automixBars: s.automixBars,
         showNerdStats: s.showNerdStats,

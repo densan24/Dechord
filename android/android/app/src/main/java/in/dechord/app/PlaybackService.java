@@ -58,6 +58,7 @@ public class PlaybackService extends Service {
         boolean playing = false;
         long positionMs = 0;
         long durationMs = 0;
+        float rate = 1f;
     }
 
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
@@ -207,7 +208,7 @@ public class PlaybackService extends Service {
         session.setPlaybackState(new PlaybackState.Builder()
                 .setActions(actions)
                 .setState(s.playing ? PlaybackState.STATE_PLAYING : PlaybackState.STATE_PAUSED,
-                        s.positionMs, s.playing ? 1f : 0f)
+                        s.positionMs, s.playing ? s.rate : 0f)
                 .build());
         session.setActive(true);
 

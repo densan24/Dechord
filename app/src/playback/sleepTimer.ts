@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { getPlayhead, pauseForSleep, setSleepGain, setStopAfterTrack, usePlayer } from '@/state/player';
+import { getAudio, getPlayhead, pauseForSleep, setSleepGain, setStopAfterTrack, usePlayer } from '@/state/player';
 import { trackLog } from '@/playback/trackLog';
 
 /**
@@ -84,7 +84,8 @@ function tick() {
       setSleepGain(1);
       return;
     }
-    setSleepGain(fadeGain((duration - head.sec) * 1000));
+    // The fade runs on the wall clock, the song's seconds pass at the speed.
+    setSleepGain(fadeGain(((duration - head.sec) * 1000) / (getAudio()?.playbackRate || 1)));
     return;
   }
   finish();

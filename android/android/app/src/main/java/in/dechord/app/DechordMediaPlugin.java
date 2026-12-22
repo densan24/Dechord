@@ -23,7 +23,7 @@ import com.getcapacitor.annotation.PermissionCallback;
  * Bridges the page's player to the phone: its media controls (PlaybackService),
  * its media volume, and keeping the screen on for lyrics.
  *
- * page -> phone: update({title, artist, artworkUrl, playing, positionSec, durationSec}), clear(),
+ * page -> phone: update({title, artist, artworkUrl, playing, positionSec, durationSec, rate}), clear(),
  *                getVolume(), setVolume({level: 0..1}), keepScreenOn({on})
  * phone -> page: "mediaAction" events {action: play|pause|next|previous|seekto, seekSec},
  *                "volumeChanged" events {volume, max} (hardware keys included)
@@ -70,6 +70,7 @@ public class DechordMediaPlugin extends Plugin {
         snapshot.playing = Boolean.TRUE.equals(call.getBoolean("playing", false));
         snapshot.positionMs = (long) (call.getDouble("positionSec", 0.0) * 1000);
         snapshot.durationMs = (long) (call.getDouble("durationSec", 0.0) * 1000);
+        snapshot.rate = call.getDouble("rate", 1.0).floatValue();
         PlaybackService.update(getContext(), snapshot);
         call.resolve();
     }
