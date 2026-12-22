@@ -1,6 +1,6 @@
 # Player parity: Apple Music × BitChord × Anora (ROOM.md §13)
 
-Written before implementation, from source. Status columns describe `main` at `f62ea0e`.
+Written before implementation, from source: "Dechord today" and "Plan" describe `main` at `f62ea0e`; "Now" records this change. Java compiles only in CI, and nothing here has been run on an Android device.
 
 References:
 
@@ -14,43 +14,43 @@ BitChord paths below are shortened: `player/` is `sharedUi/src/jvmSharedMain/kot
 
 ## Mini-player
 
-| Reference feature | Source | Dechord today | Plan | Blocker / limit |
-|---|---|---|---|---|
-| Persistent mini-player while browsing | Apple Music; BitChord `components/MiniPlayer.kt` 353–528 | **Missing on phones.** `PlayerBar` is hidden below 484 px (`max-sm:hidden`); the desktop pill shows from 484 px up. | New phone mini-player: artwork, title, artist, previous, play/pause, next, progress line. Tap opens the full player. BitChord shows play/pause and next only; §13 asks for previous too. | None. |
-| Swipe left/right to skip, swipe up to expand | BitChord `components/MiniPlayer.kt` ~215 (`miniPlayerGestures`) | Missing. | Same gestures, touch only. | None. |
+| Reference feature | Source | Dechord today | Plan | Blocker / limit | Now |
+|---|---|---|---|---|---|
+| Persistent mini-player while browsing | Apple Music; BitChord `components/MiniPlayer.kt` 353–528 | **Missing on phones.** `PlayerBar` is hidden below 484 px (`max-sm:hidden`); the desktop pill shows from 484 px up. | New phone mini-player: artwork, title, artist, previous, play/pause, next, progress line. Tap opens the full player. BitChord shows play/pause and next only; §13 asks for previous too. | None. | Done (phones). |
+| Swipe left/right to skip, swipe up to expand | BitChord `components/MiniPlayer.kt` ~215 (`miniPlayerGestures`) | Missing. | Same gestures, touch only. | None. | Done. |
 
 ## Full-screen Now Playing
 
-| Reference feature | Source | Dechord today | Plan | Blocker / limit |
-|---|---|---|---|---|
-| Large artwork, artwork-coloured background, refined transitions | Apple Music; BitChord `player/NowPlayingScreen.kt`; Anora `crates/ui/src/views/full_screen.rs` | Exists (mesh backdrop, motion art, pill morph). **On phones the artwork is tiny and controls overflow**: a class glued to `${` is never generated (`FullScreenPlayer.tsx:811`; also `:837`, `:1031`, `LyricsSettings.tsx:114`). | Fix all four. | None. |
-| Title, artist, album, favorite, ⋯ actions | Apple Music | Exists. | Keep. | None. |
-| 44 px touch targets | Apple HIG | 32 px corner/favorite/⋯ buttons, 36 px shuffle/repeat. | 44 px on touch screens. | None. |
-| Swipe artwork to skip | BitChord `player/NowPlayingScreen.kt` ~1850–1905 (off while the queue is open) | Pull-down to close only. | Horizontal swipe on the artwork; off while lyrics or the queue cover it. | None. |
-| Current lyric line above the scrubber, with a setting to hide it | BitChord `player/PlayerLyrics.kt` 599 (`CurrentLyricStrip`), `settings/AppSettings.kt` 560 (`hideLyricsPreview`) | Missing. | Add, with "Lyric preview" in Lyrics settings. Tap opens lyrics. | Needs time-synced lyrics. |
-| Android Back closes the player/panel first | BitChord `player/NowPlayingScreen.kt` ~1379–1400 (`PlayerBackHandler`) | Back navigates the page underneath or backgrounds the app. | The shell asks the page first: menu/dialog → lyrics/queue → player → drawer → history → background. | None. |
-| Screen stays on while lyrics are open | BitChord `player/NowPlayingScreen.kt` (`KeepScreenOn`, ~1374) | Missing. | Keep the screen on while the phone player shows lyrics. | None. |
-| Animated artwork | Apple Music motion art; BitChord canvas | Exists on web/desktop. **Silently fails in the APK**: the lookup goes through the browser extension, which the APK does not have. | Native GET (`CapacitorHttp`) for the extension-only hosts. | Depends on Apple's web token; not verifiable without a device. |
+| Reference feature | Source | Dechord today | Plan | Blocker / limit | Now |
+|---|---|---|---|---|---|
+| Large artwork, artwork-coloured background, refined transitions | Apple Music; BitChord `player/NowPlayingScreen.kt`; Anora `crates/ui/src/views/full_screen.rs` | Exists (mesh backdrop, motion art, pill morph). **On phones the artwork is tiny and controls overflow**: a class glued to `${` is never generated (`FullScreenPlayer.tsx:811`; also `:837`, `:1031`, `LyricsSettings.tsx:114`). | Fix all four. | None. | Done; `classNames.test.ts` guards it. |
+| Title, artist, album, favorite, ⋯ actions | Apple Music | Exists. | Keep. | None. | Kept. |
+| 44 px touch targets | Apple HIG | 32 px corner/favorite/⋯ buttons, 36 px shuffle/repeat. | 44 px on touch screens. | None. | Done; title, artist and album remain text links. |
+| Swipe artwork to skip | BitChord `player/NowPlayingScreen.kt` ~1850–1905 (off while the queue is open) | Pull-down to close only. | Horizontal swipe on the artwork; off while lyrics or the queue cover it. | None. | Done. |
+| Current lyric line above the scrubber, with a setting to hide it | BitChord `player/PlayerLyrics.kt` 599 (`CurrentLyricStrip`), `settings/AppSettings.kt` 560 (`hideLyricsPreview`) | Missing. | Add, with "Lyric preview" in Lyrics settings. Tap opens lyrics. | Needs time-synced lyrics. | Done (desktop shows it too; the setting hides it). |
+| Android Back closes the player/panel first | BitChord `player/NowPlayingScreen.kt` ~1379–1400 (`PlayerBackHandler`) | Back navigates the page underneath or backgrounds the app. | The shell asks the page first: menu/dialog → lyrics/queue → player → drawer → history → background. | None. | Done; Java not run on a device. |
+| Screen stays on while lyrics are open | BitChord `player/NowPlayingScreen.kt` (`KeepScreenOn`, ~1374) | Missing. | Keep the screen on while the phone player shows lyrics. | None. | Done; Java not run on a device. |
+| Animated artwork | Apple Music motion art; BitChord canvas | Exists on web/desktop. **Silently fails in the APK**: the lookup goes through the browser extension, which the APK does not have. | Native GET (`CapacitorHttp`) for the extension-only hosts. | Depends on Apple's web token; not verifiable without a device. | Native fetch; not verified against Apple or on a device. |
 
 ## Playback controls
 
-| Reference feature | Source | Dechord today | Plan | Blocker / limit |
-|---|---|---|---|---|
-| Seek, previous/next, shuffle, repeat | All three | Exists. | Keep; larger targets. | None. |
-| Playback speed 0.5–2×, pitch kept | BitChord `settings/AppSettings.kt` 485; Anora `crates/state/src/settings.rs` 223, `crates/ui/src/views/settings.rs` 499–518 | Missing. | ⋯ menu, persisted; lock-screen progress uses the rate. | Forced to 1× in Listen Together, Karaoke and Bit-Perfect (their clocks assume 1×). AutoMix pauses while speed ≠ 1×. |
-| Volume | BitChord `player/PlayerControls.kt` 740–783 (Android media volume) | Slider appears on hover only; on touch, tapping the speaker just mutes. | Phones: always-visible slider on the system media volume. Desktop: unchanged. | None. |
-| Output device selection | BitChord `player/AudioOutputSheet.kt`; Anora `views/settings.rs` 533 | Desktop Bit-Perfect mode lists DACs. | **Not in this change.** | Android routes WebView audio itself (no `setSinkId`); a desktop picker for normal playback is follow-up work. |
-| Playlist add, like, share, radio, download, Song Info, sleep timer | All three | Exists (`TrackMenu`). | Keep. | None. |
-| Skip silence, equalizer | BitChord, Anora | Missing. | Not in this change (not required by §13). | Needs audio processing Dechord doesn't have. |
+| Reference feature | Source | Dechord today | Plan | Blocker / limit | Now |
+|---|---|---|---|---|---|
+| Seek, previous/next, shuffle, repeat | All three | Exists. | Keep; larger targets. | None. | Kept; larger targets. |
+| Playback speed 0.5–2×, pitch kept | BitChord `settings/AppSettings.kt` 485; Anora `crates/state/src/settings.rs` 223, `crates/ui/src/views/settings.rs` 499–518 | Missing. | ⋯ menu, persisted; lock-screen progress uses the rate. | Forced to 1× in Listen Together, Karaoke and Bit-Perfect (their clocks assume 1×). AutoMix pauses while speed ≠ 1×. | Done. Also held at 1× while a Connect phone plays. |
+| Volume | BitChord `player/PlayerControls.kt` 740–783 (Android media volume) | Slider appears on hover only; on touch, tapping the speaker just mutes. | Phones: always-visible slider on the system media volume. Desktop: unchanged. | None. | Done; hidden only with lyrics/queue open on screens under 720 px tall. |
+| Output device selection | BitChord `player/AudioOutputSheet.kt`; Anora `views/settings.rs` 533 | Desktop Bit-Perfect mode lists DACs. | **Not in this change.** | Android routes WebView audio itself (no `setSinkId`); a desktop picker for normal playback is follow-up work. | Not done. |
+| Playlist add, like, share, radio, download, Song Info, sleep timer | All three | Exists (`TrackMenu`). | Keep. | None. | Kept. |
+| Skip silence, equalizer | BitChord, Anora | Missing. | Not in this change (not required by §13). | Needs audio processing Dechord doesn't have. | Not done. |
 
 ## Lyrics
 
-| Reference feature | Source | Dechord today | Plan | Blocker / limit |
-|---|---|---|---|---|
-| Line and word sync, karaoke, translation, romanisation | BitChord `player/PlayerLyrics.kt`, `player/KaraokeControl.kt` | Exists (am-lyrics, `KaraokeControl`). | Keep. Pronounce/Translate buttons appear on hover only → always shown on touch. | Translation is to English only (am-lyrics' endpoint). |
-| Source picker, priority, enable/disable | BitChord `player/LyricsProviderSheet.kt`, `settings/AppSettings.kt` 779 | Exists. Picker and settings button appear on hover only. | Always shown on touch. | None. |
-| Timing offset | BitChord `player/LyricsOffsetSheet.kt` | Exists (±5 s in ⋯). | Keep. | None. |
-| No-lyrics states, attribution | All three | Exists (picker label names the source). | Keep. | None. |
+| Reference feature | Source | Dechord today | Plan | Blocker / limit | Now |
+|---|---|---|---|---|---|
+| Line and word sync, karaoke, translation, romanisation | BitChord `player/PlayerLyrics.kt`, `player/KaraokeControl.kt` | Exists (am-lyrics, `KaraokeControl`). | Keep. Pronounce/Translate buttons appear on hover only → always shown on touch. | Translation is to English only (am-lyrics' endpoint). | Done: buttons shown on touch. |
+| Source picker, priority, enable/disable | BitChord `player/LyricsProviderSheet.kt`, `settings/AppSettings.kt` 779 | Exists. Picker and settings button appear on hover only. | Always shown on touch. | None. | Done: shown on touch. |
+| Timing offset | BitChord `player/LyricsOffsetSheet.kt` | Exists (±5 s in ⋯). | Keep. | None. | Kept. |
+| No-lyrics states, attribution | All three | Exists (picker label names the source). | Keep. | None. | Kept. |
 
 ### Provider status
 
@@ -58,34 +58,34 @@ All 11 stay listed. Live availability of each host cannot be measured from the b
 
 | Provider | How it is reached | Timing | Status before → after |
 |---|---|---|---|
-| lrc.red | Page (CORS `*`) | Word | Works → unchanged |
-| BiniLyrics | Page (CORS `*`) | Word | Works → unchanged |
+| lrc.red | Page (CORS `*`) | Word | Works → also retried natively in the APK |
+| BiniLyrics | Page (CORS `*`) | Word | Works → also retried natively in the APK |
 | BetterLyrics | Page; host echoes `localhost` only, extension elsewhere | Word | APK fallback missing → native fallback |
 | BetterLyrics Portato | Same host, `/qq` | Word | Same as BetterLyrics |
-| LyricsPlus | Two community mirrors, page | Word/syllable | Works → unchanged |
+| LyricsPlus | Two community mirrors, page | Word/syllable | Works → also retried natively in the APK |
 | Unison | Page, extension fallback | Word/line/plain | APK fallback missing → native fallback |
 | YouTube captions | `www.youtube.com` `get_transcript` | Line | Works → unchanged |
 | YouTube Music | — (needs `music.youtube.com`, which ROOM.md §7 forbids) | Line | Stub that always misses → still listed, marked unavailable |
 | KuGou | No CORS: extension only | Line | **Failed silently in the APK** → native |
-| LRCLIB | Page (CORS `*`) | Line | Works → unchanged |
+| LRCLIB | Page (CORS `*`) | Line | Works → also retried natively in the APK |
 | Genius | No CORS: extension only | Plain | **Failed silently in the APK** → native |
 
 Attribution: each result is labelled with its provider; am-lyrics (MPL-2.0) renders unmodified.
 
 ## Queue
 
-| Reference feature | Source | Dechord today | Plan | Blocker / limit |
-|---|---|---|---|---|
-| Up Next, play next, add to queue, clear, AutoPlay, continuity | BitChord `player/PlayerQueue.kt`; Anora `full_screen.rs` | Exists (one store). | Keep. | None. |
-| Drag to reorder | BitChord `player/PlayerQueue.kt` | HTML5 drag-and-drop, which touch does not fire. | Touch drag handle. | None. |
-| Remove on touch | BitChord `player/PlayerQueue.kt` ~405–510 (swipe actions) | ✕ and ⋯ appear on hover only. | Shown on touch; swipe a row left to remove. | None. |
+| Reference feature | Source | Dechord today | Plan | Blocker / limit | Now |
+|---|---|---|---|---|---|
+| Up Next, play next, add to queue, clear, AutoPlay, continuity | BitChord `player/PlayerQueue.kt`; Anora `full_screen.rs` | Exists (one store). | Keep. | None. | Kept. |
+| Drag to reorder | BitChord `player/PlayerQueue.kt` | HTML5 drag-and-drop, which touch does not fire. | Touch drag handle. | None. | Done: drag handle, scrolls at the edges. |
+| Remove on touch | BitChord `player/PlayerQueue.kt` ~405–510 (swipe actions) | ✕ and ⋯ appear on hover only. | Shown on touch; swipe a row left to remove. | None. | Done: ⋯ always shown; swipe past 45% removes. |
 
 ## System and desktop
 
-| Reference feature | Source | Dechord today | Plan | Blocker / limit |
-|---|---|---|---|---|
-| Notification and lock-screen controls in sync | BitChord media session | Exists (MediaSession; `PlaybackService`: play, pause, next, previous, seek). | Keep; report speed. | None. |
-| ←/→ seek 10 s, S shuffle, R repeat, Q queue | Anora `README.md` "Keys" | Space, F, /, Ctrl+F, M, L, ↑/↓, Ctrl+←/→, Esc. | Add the four. | Ignored while typing or on a slider. |
+| Reference feature | Source | Dechord today | Plan | Blocker / limit | Now |
+|---|---|---|---|---|---|
+| Notification and lock-screen controls in sync | BitChord media session | Exists (MediaSession; `PlaybackService`: play, pause, next, previous, seek). | Keep; report speed. | None. | Done: progress follows the speed; Java not run on a device. |
+| ←/→ seek 10 s, S shuffle, R repeat, Q queue | Anora `README.md` "Keys" | Space, F, /, Ctrl+F, M, L, ↑/↓, Ctrl+←/→, Esc. | Add the four. | Ignored while typing or on a slider. | Done. |
 
 ## Deliberately not adopted
 
