@@ -1054,7 +1054,8 @@ export function FullScreenPlayer() {
               <Transport />
             </div>
             {volumeRow && !theater && (
-              <div className={`mx-auto mt-2 w-full max-w-[420px] ${column ? 'max-md:hidden' : ''}`}>
+              // With lyrics or Up Next open, a short phone gives them the room; the volume keys still work.
+              <div className={`mx-auto mt-2 w-full max-w-[420px] ${column ? 'max-md:[@media(max-height:719px)]:hidden' : ''}`}>
                 <VolumeRow />
               </div>
             )}
