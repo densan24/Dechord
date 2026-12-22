@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
 import { useNavigate } from 'react-router';
-import { usePlayer } from '@/state/player';
+import { getPlayhead, usePlayer } from '@/state/player';
 import { useUi } from '@/state/ui';
 import { nextVolumeFromWheel } from './wheelVolume';
 
@@ -39,6 +39,9 @@ function focusSearch(navigate: ReturnType<typeof useNavigate>) {
  * - F: toggle full-screen player; ⌘/Ctrl+F or "/": focus search
  * - M: toggle mute
  * - L: toggle Lyrics panel (or Lyrics tab when full-screen)
+ * - Q: the same for Up Next
+ * - S: shuffle; R: repeat
+ * - → / ←: 10 s forward / back
  * - ↑ / ↓ (and ⌘/Ctrl+↑/↓): volume up / down
  * - ⌘/Ctrl+→ / ←: next / previous track
  * - Esc: close full-screen player, else side panel
@@ -98,6 +101,22 @@ export function useKeyboardShortcuts() {
             return ui.setFullScreenPanel(ui.fullScreenPanel === 'lyrics' ? null : 'lyrics');
           }
           return ui.toggleSidePanel('lyrics');
+        }
+        if (key === 's' || key === 'r' || key === 'q') {
+          if (closestMatch(event.target, '[role="menu"], [role="dialog"]:not([data-full-screen]), [role="alertdialog"]')) return;
+          event.preventDefault();
+          if (key === 's') return player.toggleShuffle();
+          if (key === 'r') return player.cycleRepeat();
+          const ui = useUi.getState();
+          if (ui.fullScreen) return ui.setFullScreenPanel(ui.fullScreenPanel === 'queue' ? null : 'queue');
+          return ui.toggleSidePanel('up-next');
+        }
+        if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+          // Where the arrows already mean something, they keep meaning it.
+          const theirs = '[role="menu"], [role="listbox"], [role="combobox"], [role="slider"], [role="radio"], [role="tab"], [role="alertdialog"]';
+          if (!player.nowPlaying || closestMatch(event.target, theirs)) return;
+          event.preventDefault();
+          return player.seek(Math.max(0, (getPlayhead()?.sec ?? 0) + (event.key === 'ArrowRight' ? 10 : -10)));
         }
       }
 
