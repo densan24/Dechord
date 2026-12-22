@@ -453,7 +453,9 @@ export function pauseForSleep(): void {
 }
 
 /** Why playback runs at 1× whatever the chosen speed, if it does: those clocks assume real time. */
-export function speedHold(): 'Listen Together' | 'Karaoke' | 'Bit-Perfect' | null {
+export function speedHold(): 'Dechord Connect' | 'Listen Together' | 'Karaoke' | 'Bit-Perfect' | null {
+  // A phone plays at its own pace: Connect has no speed control.
+  if (remote()) return 'Dechord Connect';
   if (inParty()) return 'Listen Together';
   if (useKaraoke.getState().on) return 'Karaoke';
   if (decks?.[active]?.engine.isExclusiveActive()) return 'Bit-Perfect';

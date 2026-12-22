@@ -47,6 +47,7 @@ import {
   useSetLiked,
   useSignedIn,
 } from '@/data/music/queries';
+import { useConnect } from '@/connect/session';
 import type { Track } from '@/data/music/types';
 import { ensureAddonsLoaded, useAddons } from '@/addons/store';
 import { useUpgrades } from '@/addons/upgrade';
@@ -254,10 +255,11 @@ function SleepTimerChoices({ onBack, onDone }: { onBack: () => void; onDone: () 
 
 /** speedHold(), following the stores it reads. */
 function useSpeedHold() {
+  const onPhone = useConnect((s) => s.remote !== null);
   const inParty = useParty((s) => !!s.code);
   const karaoke = useKaraoke((s) => s.on);
   const bitPerfect = usePlayer((s) => !!s.exclusiveState?.active);
-  return inParty ? 'Listen Together' : karaoke ? 'Karaoke' : bitPerfect ? 'Bit-Perfect' : null;
+  return onPhone ? 'Dechord Connect' : inParty ? 'Listen Together' : karaoke ? 'Karaoke' : bitPerfect ? 'Bit-Perfect' : null;
 }
 
 const SPEED_PRESETS = [0.75, 1, 1.25, 1.5, 2];

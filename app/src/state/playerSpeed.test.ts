@@ -2,7 +2,7 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { Track } from '@/data/music/types';
 import { useKaraoke } from '@/playback/karaoke/store';
-import { getAudio, setPartyHooks, syncPartyMixing, usePlayer } from './player';
+import { getAudio, setPartyHooks, setRemoteHooks, speedHold, syncPartyMixing, usePlayer } from './player';
 
 const loads: string[] = [];
 vi.mock('@/playback/youtube/engine', () => ({
@@ -79,6 +79,14 @@ describe('playback speed', () => {
     setPartyHooks(null);
     syncPartyMixing();
     expect(front().playbackRate).toBe(1.5);
+  });
+
+  it('is held while a Connect phone plays the music', () => {
+    speed(1.5);
+    setRemoteHooks({ active: () => true } as unknown as Parameters<typeof setRemoteHooks>[0]);
+    expect(speedHold()).toBe('Dechord Connect');
+    setRemoteHooks(null);
+    expect(speedHold()).toBeNull();
   });
 
   it('times the crossfade by the clock, not by the song’s seconds', async () => {
