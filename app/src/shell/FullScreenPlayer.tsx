@@ -249,7 +249,9 @@ function getPillClipPath(): string {
   const right = Math.max(0, window.innerWidth - r.right);
   const bottom = Math.max(0, window.innerHeight - r.bottom);
   const left = Math.max(0, r.left);
-  return `inset(${top}px ${right}px ${bottom}px ${left}px round ${Math.round(r.height / 2)}px)`;
+  // The pill is a stadium; the phone's mini-player has square-ish corners.
+  const radius = Math.min(Number.parseFloat(getComputedStyle(pill).borderTopLeftRadius) || r.height / 2, r.height / 2);
+  return `inset(${top}px ${right}px ${bottom}px ${left}px round ${Math.round(radius)}px)`;
 }
 
 const OPEN_CLIP = 'inset(0px 0px 0px 0px round 0px)';
