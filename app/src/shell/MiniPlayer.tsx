@@ -84,7 +84,7 @@ export function MiniPlayer() {
       onPointerEnter={() => void preloadFullScreenPlayer()}
       {...swipe}
     >
-      <div ref={slide} className="flex min-w-0 flex-1">
+      <div ref={slide} className="flex min-w-0 flex-1 self-stretch">
         <button
           type="button"
           className="flex min-w-0 flex-1 items-center gap-2.5 rounded-[8px] text-left"

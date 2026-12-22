@@ -13,7 +13,7 @@ import { CROSSFADE_CHOICES, usePlayer } from '@/state/player';
 
 // Circular buttons matching FullScreenPlayer's ☆ and ⋯ circles (key colour when AutoPlay is on).
 const circleButton =
-  'grid size-8 flex-none place-items-center rounded-full bg-quinary text-primary transition-colors duration-100 hover:bg-quaternary aria-pressed:text-key';
+  'relative grid size-8 flex-none place-items-center rounded-full bg-quinary text-primary transition-colors duration-100 hover:bg-quaternary aria-pressed:text-key pointer-coarse:after:absolute pointer-coarse:after:-inset-1.5';
 const list = 'flex flex-col';
 
 interface HandleDrag {
@@ -187,7 +187,7 @@ function Row({
           </button>
         )}
       </div>
-      <button className="flex min-w-0 flex-col text-start" style={shift} onClick={() => jumpTo(at)} aria-label={`Play ${track.title}`}>
+      <button className={`flex min-w-0 flex-col text-start ${touch ? 'justify-center self-stretch' : ''}`} style={shift} onClick={() => jumpTo(at)} aria-label={`Play ${track.title}`}>
         <span className="truncate type-body text-primary">{track.title}</span>
         <span className="truncate type-body text-secondary">{track.artists.map((a) => a.name).join(', ')}</span>
       </button>
@@ -494,7 +494,7 @@ export function UpNext({ sidePanel = false }: { sidePanel?: boolean }) {
 
   return (
     <>
-      <div className={`flex items-center gap-2 px-5 pb-3 ${sidePanel && hasWindowControls ? 'pt-[52px]' : 'pt-[23px]'}`}>
+      <div className={`flex items-center gap-2 pointer-coarse:gap-3 px-5 pb-3 ${sidePanel && hasWindowControls ? 'pt-[52px]' : 'pt-[23px]'}`}>
         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
           <h3 className="type-title-2-emphasized">Up Next</h3>
           {playingFrom && <p className="truncate type-callout text-secondary">Playing from {playingFrom}</p>}
