@@ -139,7 +139,7 @@ describe('buildAudioPipeline', () => {
   it('says when the listener’s playback speed, not a mix, is changing the rate', () => {
     const lossless = {
       title: 'Matched Lossless',
-      stream: { codec: 'FLAC', itag: null, bitrateKbps: 1411, sampleRateHz: 48000, channels: 2, bitDepth: 16, mode: 'addon', client: 'Qobuz' },
+      stream: { codec: 'FLAC', itag: null, bitrateKbps: 1411, sampleRateHz: 48000, channels: 2, bitDepth: 16, mode: 'addon' as const, client: 'Qobuz' },
       format: null,
       loudnessDb: null,
     };
