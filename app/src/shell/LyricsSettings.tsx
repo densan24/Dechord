@@ -111,7 +111,7 @@ export function LyricsSettings({ onClose }: { onClose: () => void }) {
   return createPortal(
     <div
       ref={backdropRef}
-      className={`fixed inset-0 z-(--z-modal) grid place-items-center bg-scrim pt-12${closing ? ' pointer-events-none' : ''}`}
+      className={`fixed inset-0 z-(--z-modal) grid place-items-center bg-scrim pt-12 ${closing ? 'pointer-events-none' : ''}`}
       onPointerDown={(e) => e.target === e.currentTarget && requestClose()}
     >
       <div
