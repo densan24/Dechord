@@ -19,6 +19,11 @@ export const LYRICS_SOURCES = [
 
 export type LyricsSourceId = (typeof LYRICS_SOURCES)[number]['id'];
 
+/** Still listed, so nothing disappears silently, but it can't answer here (see youtubeMusicLyrics). */
+export const UNAVAILABLE_SOURCES: Partial<Record<LyricsSourceId, string>> = {
+  'youtube-music': 'Dechord doesn’t use YouTube Music',
+};
+
 export const sourceById = (id: string) => LYRICS_SOURCES.find((s) => s.id === id);
 
 /**

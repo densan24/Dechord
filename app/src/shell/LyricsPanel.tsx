@@ -16,7 +16,7 @@ import {
   enabledSources,
   useLyricsSettings,
 } from '@/lyrics/settings';
-import { sourceById, type LyricsSourceId } from '@/lyrics/sources';
+import { sourceById, UNAVAILABLE_SOURCES, type LyricsSourceId } from '@/lyrics/sources';
 import { useLyrics, useLyricsUi } from '@/lyrics/useLyrics';
 import { useIsDarkTheme } from '@/lib/usePageTint';
 import { isWordSynced } from '@/lyrics/model';
@@ -583,8 +583,10 @@ function ProviderPicker({
                 <MenuItem
                   key={id}
                   checked={picked === id}
+                  disabled={Boolean(UNAVAILABLE_SOURCES[id])}
+                  description={UNAVAILABLE_SOURCES[id] && 'Unavailable'}
                   trailing={
-                    state === 'pending' ? (
+                    UNAVAILABLE_SOURCES[id] ? undefined : state === 'pending' ? (
                       <PillLoader size={13} />
                     ) : state === 'found' ? (
                       <Check size={13} />
