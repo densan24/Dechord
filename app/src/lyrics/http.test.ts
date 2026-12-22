@@ -40,6 +40,13 @@ describe('lyricsGet without the extension', () => {
     expect(request.mock.calls[0]![0].headers).not.toHaveProperty('Origin');
   });
 
+  it('retries every lyric host the page asks directly', async () => {
+    vi.spyOn(globalThis, 'fetch').mockRejectedValue(new TypeError('Failed to fetch'));
+    for (const origin of ['lrc.red', 'lrclib.net', 'lyrics-api.binimum.org', 'lyricsplus.prjktla.my.id', 'lyricsplus.binimum.org', 'unison.boidu.dev']) {
+      expect(await lyricsGet(`https://${origin}/x`)).toBe('body');
+    }
+  });
+
   it('never asks any other host, and treats errors as a miss', async () => {
     expect(await lyricsGet('https://example.com/secret', { route: 'extension' })).toBeNull();
     expect(request).not.toHaveBeenCalled();

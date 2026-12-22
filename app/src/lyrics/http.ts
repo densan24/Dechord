@@ -26,6 +26,20 @@ export const LYRIC_EXTENSION_ORIGINS = [
   'https://unison.boidu.dev',
 ];
 
+/**
+ * What the Android app may ask natively: those, and the direct hosts the
+ * extension also serves (extension/lib/lyricHosts.ts), for when they refuse
+ * the app's page.
+ */
+const NATIVE_ORIGINS = [
+  ...LYRIC_EXTENSION_ORIGINS,
+  'https://lrc.red',
+  'https://lrclib.net',
+  'https://lyrics-api.binimum.org',
+  'https://lyricsplus.prjktla.my.id',
+  'https://lyricsplus.binimum.org',
+];
+
 const DIRECT_TIMEOUT_MS = 6000;
 const EXTENSION_TIMEOUT_MS = 15_000;
 
@@ -77,13 +91,13 @@ const NATIVE_HEADERS: Record<string, Record<string, string>> = {
 };
 
 /**
- * The Android app's GET for the extension's hosts, and only those: native, so
- * CORS doesn't apply (CapacitorHttp). Null without the app shell, for any
- * other host, and on any failure.
+ * The Android app's GET for the lyric hosts, and only those: native, so CORS
+ * doesn't apply (CapacitorHttp). Null without the app shell, for any other
+ * host, and on any failure.
  */
 async function viaNativeApp(url: string, headers: Record<string, string> | undefined): Promise<string | null> {
   const { origin } = new URL(url);
-  if (!LYRIC_EXTENSION_ORIGINS.includes(origin)) return null;
+  if (!NATIVE_ORIGINS.includes(origin)) return null;
   const pending = nativeCall<{ status: number; data: unknown }>('CapacitorHttp', 'request', {
     url,
     method: 'GET',
