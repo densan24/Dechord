@@ -1,5 +1,6 @@
 import { BridgeCallError } from '@dechord/shared/bridge';
 import { getBridge } from '@/extension/bridge';
+import { nativeCall } from '@/shell/native';
 
 /**
  * The providers' one way out (LyricsHttp.kt): a GET that answers with the body
@@ -10,7 +11,8 @@ import { getBridge } from '@/extension/bridge';
  *   if the browser blocks it anyway (BetterLyrics allows some origins and
  *   not others), it's retried through the extension.
  * - `extension`: always through the extension's `lyrics.fetch`, for hosts
- *   that send no CORS headers or need headers a page can't set.
+ *   that send no CORS headers or need headers a page can't set. The Android
+ *   app has no extension and asks them natively instead.
  */
 
 /** Hosts the page can't reach itself: KuGou, Genius and Apple's catalogue. */
@@ -69,9 +71,41 @@ export interface GetOptions {
   patient?: boolean;
 }
 
+/** Apple's catalogue answers its own web player: headers a page can't set, the app and the extension can. */
+const NATIVE_HEADERS: Record<string, Record<string, string>> = {
+  'https://amp-api.music.apple.com': { Origin: 'https://music.apple.com', Referer: 'https://music.apple.com/' },
+};
+
+/**
+ * The Android app's GET for the extension's hosts, and only those: native, so
+ * CORS doesn't apply (CapacitorHttp). Null without the app shell, for any
+ * other host, and on any failure.
+ */
+async function viaNativeApp(url: string, headers: Record<string, string> | undefined): Promise<string | null> {
+  const { origin } = new URL(url);
+  if (!LYRIC_EXTENSION_ORIGINS.includes(origin)) return null;
+  const pending = nativeCall<{ status: number; data: unknown }>('CapacitorHttp', 'request', {
+    url,
+    method: 'GET',
+    headers: { Accept: 'application/json, text/plain, */*', 'User-Agent': navigator.userAgent, ...NATIVE_HEADERS[origin], ...headers },
+    responseType: 'text',
+    connectTimeout: EXTENSION_TIMEOUT_MS,
+    readTimeout: EXTENSION_TIMEOUT_MS,
+  });
+  if (!pending) return null;
+  try {
+    const { status, data } = await pending;
+    if (!(status >= 200 && status < 300)) return null;
+    // A JSON content type arrives already parsed, whatever was asked for.
+    return typeof data === 'string' ? data : JSON.stringify(data);
+  } catch {
+    return null;
+  }
+}
+
 async function viaExtension(url: string, headers: Record<string, string> | undefined): Promise<string | null> {
   const bridge = getBridge();
-  if (!bridge) return null;
+  if (!bridge) return viaNativeApp(url, headers);
   try {
     const response = await bridge.call(
       'lyrics.fetch',
