@@ -30,7 +30,7 @@ export function KaraokeControl({ singable }: { singable: boolean }) {
         />
       )}
       <button
-        className="grid size-7 place-items-center rounded-[8px] text-secondary hover:bg-quinary aria-pressed:text-key"
+        className="grid size-7 place-items-center rounded-[8px] text-secondary hover:bg-quinary aria-pressed:text-key pointer-coarse:size-11"
         aria-pressed={on}
         aria-label={on ? (status === 'preparing' ? 'Getting the vocals ready' : 'Stop singing along') : 'Sing along: turn the vocals down'}
         onClick={() => setKaraokeOn(!on)}

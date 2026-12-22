@@ -6,6 +6,8 @@ export interface SwipeHandlers {
   up?: () => void;
   /** The finger's offset while a swipe is under way; (0, 0) once it's over. */
   move?: (dx: number, dy: number) => void;
+  /** Commit only past this many px, with no flick shortcut (destructive swipes). */
+  commitAt?: () => number;
 }
 
 /** Movement before a touch counts as a swipe rather than a tap. */
@@ -69,7 +71,10 @@ export function useSwipe(handlers: SwipeHandlers) {
       const dx = ev.clientX - x0;
       const dy = ev.clientY - y0;
       const distance = axis === 'x' ? Math.abs(dx) : -dy;
-      if (distance < DISTANCE && (distance < SLOP * 2 || distance / Math.max(1, ev.timeStamp - t0) < FLICK_PX_PER_MS)) return;
+      const commitAt = latest.current.commitAt?.();
+      if (commitAt !== undefined) {
+        if (distance < Math.max(DISTANCE, commitAt)) return;
+      } else if (distance < DISTANCE && (distance < SLOP * 2 || distance / Math.max(1, ev.timeStamp - t0) < FLICK_PX_PER_MS)) return;
       if (axis === 'y') latest.current.up?.();
       else if (dx < 0) latest.current.left?.();
       else latest.current.right?.();
