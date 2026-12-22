@@ -16,6 +16,7 @@ import { TrackMenu } from '@/components/music/TrackMenu';
 import { highestArtwork } from '@/lib/artwork';
 import { meshPalette } from '@/lib/meshPalette';
 import { usePlayer } from '@/state/player';
+import { selectHasNext } from '@/state/selectHasNext';
 import { DevicesButton } from '@/connect/DevicesButton';
 import { useUi } from '@/state/ui';
 import { preloadFullScreenPlayer } from './fullScreenLoader';
@@ -54,7 +55,7 @@ export function PlayerBar() {
   const statusLoading = usePlayer((s) => s.status === 'loading' || s.status === 'buffering');
   const { switching } = useVersionSwitching();
   const loading = statusLoading || switching;
-  const hasNext = usePlayer((s) => s.index + 1 < s.queue.length || s.repeat !== 'off' || (s.autoplay && s.index >= 0));
+  const hasNext = usePlayer(selectHasNext);
   const shuffle = usePlayer((s) => s.shuffle);
   const repeat = usePlayer((s) => s.repeat);
   const prevPulse = usePlayer((s) => s.prevPulse);

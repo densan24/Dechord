@@ -21,7 +21,7 @@ const moveButton =
  * put them in order, and prefer syllable timing.
  */
 export function LyricsSettings({ onClose }: { onClose: () => void }) {
-  const { order, disabled, setEnabled, move, reset } = useLyricsSettings();
+  const { order, disabled, setEnabled, move, reset, preview, setPreview } = useLyricsSettings();
   const [granted, setGranted] = useState<string[] | null>(null);
   const [closing, setClosing] = useState(false);
   const closingRef = useRef(false);
@@ -169,12 +169,23 @@ export function LyricsSettings({ onClose }: { onClose: () => void }) {
                         <ArrowDown size={14} />
                       </button>
                     </span>
-                    <LiquidSwitch checked={on} onChange={(next) => setEnabled(id, next)} />
+                    <LiquidSwitch checked={on} onChange={(next) => setEnabled(id, next)} label={`Use ${source.label}`} />
                   </div>
                 </li>
               );
             })}
           </ol>
+
+          <h3 className={section}>Now Playing</h3>
+          <div className={group}>
+            <div className={row}>
+              <span className="flex min-w-0 flex-col gap-0.5">
+                <span className="type-body-emphasized">Lyric preview</span>
+                <span className="type-callout text-secondary">The line being sung, above the seek bar.</span>
+              </span>
+              <LiquidSwitch checked={preview} onChange={setPreview} label="Lyric preview" />
+            </div>
+          </div>
 
           {/* The desktop app reaches every provider itself. */}
           {!config.desktop && (

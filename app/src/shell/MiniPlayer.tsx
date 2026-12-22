@@ -5,6 +5,7 @@ import { VideoSurface } from '@/components/music/VideoSurface';
 import { PillLoader } from '@/components/PillLoader';
 import { sizedArtwork } from '@/lib/artwork';
 import { usePlayer } from '@/state/player';
+import { selectHasNext } from '@/state/selectHasNext';
 import { useUi } from '@/state/ui';
 import { useHasVideo } from '@/state/video';
 import { preloadFullScreenPlayer } from './fullScreenLoader';
@@ -41,7 +42,7 @@ export function MiniPlayer() {
   const statusLoading = usePlayer((s) => s.status === 'loading' || s.status === 'buffering');
   const { switching } = useVersionSwitching();
   const loading = statusLoading || switching;
-  const hasNext = usePlayer((s) => s.index + 1 < s.queue.length || s.repeat !== 'off' || (s.autoplay && s.index >= 0));
+  const hasNext = usePlayer(selectHasNext);
   const prevPulse = usePlayer((s) => s.prevPulse);
   const nextPulse = usePlayer((s) => s.nextPulse);
   const setFullScreen = useUi((s) => s.setFullScreen);

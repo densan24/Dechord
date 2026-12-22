@@ -11,6 +11,7 @@ import { config } from '@/config';
 import { useExtension } from '@/extension/useExtension';
 import { isMobileBrowser } from '@/lib/platform';
 import { PHONE_QUERY, useMediaQuery } from '@/lib/useMediaQuery';
+import { usePlayer } from '@/state/player';
 import { useUi } from '@/state/ui';
 import { startConfigSync } from '@/desktopConfigSync';
 import { useDesktopPlaybackSync } from '@/desktopPlaybackSync';
@@ -77,6 +78,12 @@ export function AppShell() {
 
   // One player below the page at a time: the pill, or on a phone the mini-player.
   const phone = useMediaQuery(PHONE_QUERY);
+  // The phone app's only volume control is the system's (VolumeRow), so an app
+  // level or mute left over from before would have no way back.
+  useEffect(() => {
+    const player = usePlayer.getState();
+    if (config.native && phone && (player.muted || player.volume < 1)) player.setVolume(1);
+  }, [phone]);
   const scrollRef = useRef<HTMLElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
   useRouteMemoryAndScroll(scrollRef, contentRef);

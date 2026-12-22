@@ -36,16 +36,19 @@ interface LyricsSettings {
   preferSyllables: boolean;
   /** Positive values delay synced lyrics; negative values bring them forward. */
   offsetMs: number;
+  /** Show the line being sung above the full player's seek bar. */
+  preview: boolean;
   setEnabled: (id: LyricsSourceId, on: boolean) => void;
   move: (id: LyricsSourceId, by: -1 | 1) => void;
   setPreferSyllables: (on: boolean) => void;
   setOffsetMs: (ms: number) => void;
-  hydrate: (saved: Partial<Pick<LyricsSettings, 'order' | 'disabled' | 'preferSyllables' | 'offsetMs'>>) => void;
+  setPreview: (on: boolean) => void;
+  hydrate: (saved: Partial<Saved>) => void;
   reset: () => void;
 }
 
 const KEY = 'dechord:lyrics';
-type Saved = Pick<LyricsSettings, 'order' | 'disabled' | 'preferSyllables' | 'offsetMs'>;
+type Saved = Pick<LyricsSettings, 'order' | 'disabled' | 'preferSyllables' | 'offsetMs' | 'preview'>;
 const OFFERED = new Set<string>(LYRICS_SOURCES.map((s) => s.id));
 
 const DEFAULTS: Saved = {
@@ -53,6 +56,7 @@ const DEFAULTS: Saved = {
   disabled: [],
   preferSyllables: false,
   offsetMs: 0,
+  preview: true,
 };
 
 function sanitize(saved: Partial<Saved>): Saved {
@@ -61,6 +65,7 @@ function sanitize(saved: Partial<Saved>): Saved {
     disabled: (saved.disabled ?? DEFAULTS.disabled).filter((id): id is LyricsSourceId => OFFERED.has(id)),
     preferSyllables: typeof saved.preferSyllables === 'boolean' ? saved.preferSyllables : DEFAULTS.preferSyllables,
     offsetMs: typeof saved.offsetMs === 'number' ? normalizeLyricsOffsetMs(saved.offsetMs) : DEFAULTS.offsetMs,
+    preview: typeof saved.preview === 'boolean' ? saved.preview : DEFAULTS.preview,
   };
 }
 
@@ -75,8 +80,8 @@ function load(): Saved {
 export const useLyricsSettings = create<LyricsSettings>()((set, get) => {
   const save = (change: Partial<Saved>) => {
     set(change);
-    const { order, disabled, preferSyllables, offsetMs } = get();
-    localStorage.setItem(KEY, JSON.stringify({ order, disabled, preferSyllables, offsetMs }));
+    const { order, disabled, preferSyllables, offsetMs, preview } = get();
+    localStorage.setItem(KEY, JSON.stringify({ order, disabled, preferSyllables, offsetMs, preview }));
   };
   return {
     ...load(),
@@ -94,11 +99,12 @@ export const useLyricsSettings = create<LyricsSettings>()((set, get) => {
       const normalized = normalizeLyricsOffsetMs(value);
       if (normalized !== get().offsetMs) save({ offsetMs: normalized });
     },
+    setPreview: (preview) => save({ preview }),
     hydrate: (saved) => {
-      const current = get();
-      save(sanitize({ order: current.order, disabled: current.disabled, preferSyllables: current.preferSyllables, offsetMs: current.offsetMs, ...saved }));
+      const { order, disabled, preferSyllables, offsetMs, preview } = get();
+      save(sanitize({ order, disabled, preferSyllables, offsetMs, preview, ...saved }));
     },
-    reset: () => save({ order: DEFAULTS.order, disabled: DEFAULTS.disabled, preferSyllables: DEFAULTS.preferSyllables }),
+    reset: () => save({ order: DEFAULTS.order, disabled: DEFAULTS.disabled, preferSyllables: DEFAULTS.preferSyllables, preview: DEFAULTS.preview }),
   };
 });
 
