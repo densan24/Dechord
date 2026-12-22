@@ -789,7 +789,7 @@ export function FullScreenPlayer() {
   const actionPillStyle = glassy
     ? 'grid size-8 flex-none place-items-center rounded-full bg-white/12 text-primary ring-1 ring-white/20 [backdrop-filter:blur(18px)_saturate(1.5)] shadow-[inset_0_1px_0_rgba(255,255,255,0.22)] hover:bg-white/20'
     : 'grid size-8 flex-none place-items-center rounded-full bg-quinary text-primary hover:bg-quaternary';
-  const corner = `absolute z-3 ${chromeStyle} transition-[background-color,color,opacity,right] duration-300 ease-panel${hidden}`;
+  const corner = `absolute z-3 ${chromeStyle} transition-[background-color,color,opacity,right] duration-300 ease-panel ${hidden}`;
   const showWindowFullScreen =
     !(windowMaximized && !windowFullScreen) && (Boolean(desktop?.window) || document.fullscreenEnabled);
 
@@ -854,7 +854,7 @@ export function FullScreenPlayer() {
       {video && (
         <div
           data-fs-corner
-          className={`absolute top-[18px] z-3 transition-[opacity,right] duration-300 ease-panel${hidden}${
+          className={`absolute top-[18px] z-3 transition-[opacity,right] duration-300 ease-panel ${hidden}${
             showWindowFullScreen
               ? videoLyricsOpen
                 ? ' right-15 sm:right-[400px]'
@@ -885,7 +885,7 @@ export function FullScreenPlayer() {
       <div
         className={
           theater
-            ? `absolute inset-x-0 bottom-0 flex justify-center bg-[linear-gradient(to_top,rgb(0_0_0/0.72),rgb(0_0_0/0.35)_55%,transparent)] px-6 pt-32 pb-16 transition-[opacity,padding] duration-300 ease-panel${hidden}${videoLyricsOpen ? ' sm:pe-[364px]' : ''}`
+            ? `absolute inset-x-0 bottom-0 flex justify-center bg-[linear-gradient(to_top,rgb(0_0_0/0.72),rgb(0_0_0/0.35)_55%,transparent)] px-6 pt-32 pb-16 transition-[opacity,padding] duration-300 ease-panel ${hidden}${videoLyricsOpen ? ' sm:pe-[364px]' : ''}`
             : `grid h-full items-center justify-center gap-x-[clamp(48px,7vw,144px)] px-[clamp(24px,9vw,144px)] py-16 max-md:px-6 max-md:pb-18 ${
                 column
                   ? 'grid-cols-[var(--art)_minmax(0,38vw)] max-md:grid-cols-[minmax(0,1fr)] max-md:grid-rows-[minmax(0,1fr)_auto] max-md:items-stretch max-md:gap-y-4'
@@ -901,11 +901,11 @@ export function FullScreenPlayer() {
           }
           aria-label="Player"
         >
-          <div ref={artSlotRef} className={`w-(--art)${column ? ' max-md:hidden' : ''}${theater ? ' hidden' : ''}`}>
+          <div ref={artSlotRef} className={`w-(--art) ${column ? ' max-md:hidden' : ''}${theater ? ' hidden' : ''}`}>
             <div ref={artFlyRef} className="origin-center">
               {/* Shrinks a touch while paused, as Apple's does. Beside a column, a music video plays here at 16:9. */}
               <div
-                className={`relative w-(--art) rounded-[10px] shadow-[0_8px_32px_#00000040] transition-[scale] duration-450 ease-[cubic-bezier(0.34,1.3,0.64,1)] motion-reduce:transition-none${
+                className={`relative w-(--art) rounded-[10px] shadow-[0_8px_32px_#00000040] transition-[scale] duration-450 ease-[cubic-bezier(0.34,1.3,0.64,1)] motion-reduce:transition-none ${
                   video ? ' aspect-video overflow-hidden bg-black' : ' aspect-square'
                 }${playing ? '' : ' scale-92'}`}
               >
@@ -958,7 +958,7 @@ export function FullScreenPlayer() {
           </div>
 
           <div data-fs-controls className="will-change-[transform,opacity]">
-            <div className={`flex items-center gap-3${theater ? '' : ' mt-[clamp(20px,3.2vh,32px)]'}${column ? ' max-md:mt-0' : ''}`}>
+            <div className={`flex items-center gap-3 ${theater ? '' : ' mt-[clamp(20px,3.2vh,32px)]'}${column ? ' max-md:mt-0' : ''}`}>
             {/* As the mini player's: the title opens the album, each credited name its artist. */}
             <div className="flex min-w-0 flex-1 flex-col gap-0.5">
               <div className="flex min-w-0 items-center">
@@ -1059,7 +1059,7 @@ export function FullScreenPlayer() {
       {/* Volume on the left (slider opens to its left), Up Next on the right. */}
       <div
         data-fs-corner
-        className={`group/actions absolute bottom-5 z-3 flex items-center gap-1 [--volume-gap:36px] transition-[opacity,right] duration-300 ease-panel${hidden}${
+        className={`group/actions absolute bottom-5 z-3 flex items-center gap-1 [--volume-gap:36px] transition-[opacity,right] duration-300 ease-panel ${hidden}${
           videoLyricsOpen ? ' right-5 sm:right-[360px]' : ' right-5'
         }`}
         data-volume-open={volumeOpen || undefined}

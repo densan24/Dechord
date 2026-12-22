@@ -120,7 +120,7 @@ function Row({ track, variant, position, fallbackArtwork, fallbackArtists, sourc
       onDoubleClick={onPlay}
     >
       <div className={`${cell} gap-3`}>
-        <div className={`relative grid w-10 shrink-0 place-items-center${variant === 'playlist' ? ' ms-[7px]' : ''}`}>
+        <div className={`relative grid w-10 shrink-0 place-items-center ${variant === 'playlist' ? ' ms-[7px]' : ''}`}>
           {variant === 'playlist' ? (
             <>
               <Artwork src={track.thumbnail ?? fallbackArtwork ?? null} displayWidth={40} radius="var(--radius-artwork-small)" />
