@@ -236,3 +236,72 @@ Arena records its response to each finding and the new head SHA. Both agents sho
 - Update existing lessons when new evidence changes them, retaining the correction and date.
 - Do not store secrets, personal data, access tokens, or unnecessary user information.
 - Keep this file focused on mission, responsibilities, guardrails, workflow and current priorities; use `LESSONS.md` for technical learning and `docs/` for detailed subsystem documentation.
+
+
+## 13. Current product priority — Apple Music × BitChord × Anora player fusion
+
+**Priority: high. This is the next product implementation after the current playback-stability work is preserved.**
+
+Danny has specifically requested a complete, polished in-app music-player experience. This is not a request for a cosmetic mockup or a generic mini-player.
+
+### Design and product direction
+
+Build a cohesive Dechord player that deliberately combines:
+
+- **Apple Music as the primary design and interaction reference:** immersive Now Playing, prominent album artwork, artwork-responsive/dynamic backgrounds, elegant typography, refined transitions, polished playback controls, beautiful lyrics presentation and a premium mobile experience.
+- **BitChord as a feature and architecture reference:** inspect the actual BitChord implementation and retain/adapt its advanced player capabilities, playback controls, lyrics infrastructure, provider selection, synchronisation, queue behavior and settings.
+- **Anora as an additional feature and design reference:** inspect the actual Anora implementation and bring across its strongest useful player features, enhancements and interaction patterns where compatible.
+
+This must be a thoughtful fusion, not a literal clone of any one app. Use Apple's visual polish, BitChord's depth and Anora's best additions while preserving Dechord's identity and architecture. Where implementations overlap, select the strongest behavior or combine their advantages. Do not invent features based on screenshots or assumptions: inspect the source and verify what each reference actually implements.
+
+### Required in-app experience
+
+1. **Persistent responsive mini-player:** visible while browsing on Android, with artwork, track and artist, previous, play/pause and next controls. Tapping it opens the full player. Investigate the current small-screen visibility rules rather than simply hiding the existing desktop component.
+2. **Full-screen Now Playing:** large artwork, adaptive background, track/artist/album metadata, smooth transitions, favorite, contextual actions and accessible touch targets.
+3. **Complete playback controls:** accurate seek/progress, previous/next, shuffle, repeat modes, queue, playback speed where supported, volume/output controls where supported, playlist actions and track information. Every displayed control must work; unsupported controls must not be presented as functional.
+4. **Lyrics experience:** synchronized line and word highlighting where provider data supports it, karaoke mode, translations/romanisation where available, manual source selection, provider priority and enable/disable settings, timing/offset adjustment, graceful no-lyrics states and provider attribution.
+5. **Queue experience:** Up Next, reorder/remove/clear, play next, add to queue and correct queue continuity during navigation and playback.
+6. **Premium refinements:** animated artwork where practical, immersive lyrics, useful metadata and artist/track context, gestures, responsive layouts and desktop keyboard/accessibility behavior where appropriate.
+
+### Lyrics provider parity
+
+Inspect the current Dechord and BitChord source and preserve/adapt the complete existing provider architecture. The provider inventory to verify includes:
+
+- lrc.red
+- BiniLyrics
+- BetterLyrics
+- BetterLyrics Portato
+- LyricsPlus
+- Unison
+- YouTube captions
+- YouTube Music
+- KuGou
+- LRCLIB
+- Genius
+
+Do not assume every provider is currently implemented, operational or legally/technically transferable. Verify each provider in source, document its actual status, preserve attribution and licensing constraints, and implement reliable fallback without silently removing existing providers. In particular, do not remove YouTube Music or YouTube captions merely because another source exists; preserve them where the current architecture and service access support them.
+
+### Architecture and non-regression rules
+
+- Reuse the existing Dechord playback engine and maintain one authoritative playback state.
+- The mini-player, full-screen player, Android notification and lock-screen controls must remain synchronized.
+- Do not introduce a second audio engine or duplicate playback state.
+- Preserve the recently working Android media-session integration and playback-stability fix.
+- Preserve Dechord's existing YouTube integration and native Android shell/proxy behavior.
+- Do not regress playback, seeking, navigation, background audio, queue behavior or existing player capabilities.
+- Keep the implementation responsive and accessible; test on Android 12 / OnePlus 7T class devices.
+- Do not weaken TypeScript, lint, test or build checks to force a green result.
+
+### Reference comparison and delivery
+
+Before implementation, inspect the relevant source in Dechord, BitChord and Anora. Produce a concise feature-parity matrix showing: reference feature, source location, Dechord current status, planned adaptation and any blocker. Then implement in focused, reviewable commits.
+
+Required validation includes full TypeScript type-check, lint, relevant unit/integration tests, Android build and desktop build. Test in-app playback, system controls, seeking, track changes, shuffle/repeat, queue edits, lyrics source selection/fallback, navigation continuity and lock/unlock behavior.
+
+Deliver:
+- A fresh Android APK compatible with Android 12, with the actual artifact link and signing status.
+- A fresh Windows EXE installer, with the actual artifact link and signing status.
+- Screenshots or a short visual walkthrough of the mobile mini-player, full-screen player and lyrics/queue experiences.
+- A feature-parity report, exact commit/PR links, test results and known limitations.
+
+**Arena is the implementation owner. ChatGPT independently reviews the PR, architecture, test evidence and artifacts.** Preserve working code, avoid overlapping edits, and follow the existing review/merge protocol above. Do not claim completion until the actual feature and release artifacts have been built and verified.
