@@ -45,12 +45,23 @@ import {
   usesWebPo,
   excludeClient,
   playerRequest,
-  resolvePlayer,
   UnplayableError,
   type PlayerClientName,
   type ResolvedPlayer,
 } from './resolver';
+import { freshVisitor, resolveStream, visitorDraws } from './resolveStream';
 import { ShakaPlayerAdapter } from './ShakaPlayerAdapter';
+import {
+  CAPPED_SECONDS,
+  isCappedUrl,
+  isExpiredUrl,
+  kindOfStatus,
+  MAX_SEGMENT_RETRIES,
+  RecoveryBudget,
+  retryDelaySec,
+  StallWatchdog,
+  type FailureKind,
+} from './streamHealth';
 
 /** What the engine knows about the track it loaded. */
 export interface LoadedTrack {
@@ -116,6 +127,12 @@ export interface LoadOptions {
   prefetch?: boolean;
 }
 
+/** The engine picking its own track up again after its stream failed. */
+interface Resume {
+  /** Ask as another visitor first: this one's URLs were refused. */
+  newVisitor: boolean;
+}
+
 /** One track's addon lookup, shared between the start of playback and its second look. */
 interface Lookup {
   promise: Promise<ResolvedAddonStream | null>;
@@ -153,6 +170,15 @@ const RETRY_STREAMING_SECONDS = 2;
 /** Waiting longer than this for the first audio means the client's stream isn't going to start. */
 const FIRST_AUDIO_TIMEOUT_MS = 15_000;
 
+/** What the listener reads when every way of picking a track up again has run out. */
+const STOPPED = 'YouTube stopped sending this track. Press play to try again.';
+
+/** How often the engine looks at the playhead for silence nothing reported (StallWatchdog). */
+const HEALTH_CHECK_MS = 1000;
+
+/** With less than this left to play, a lost stream is picked up without waiting any longer. */
+const LOW_BUFFER_SEC = 8;
+
 /**
  * YouTube playback in the browser (prompt §5.2): a player request through
  * YouTube.js, then audio only through Shaka, from the response's direct URLs
@@ -171,6 +197,20 @@ export class YouTubeEngine {
   private generation = 0;
   private loading = false;
   private current: { videoId: string; client: PlayerClientName; signed: boolean } | null = null;
+  /** How the YouTube track was asked for, so picking it up again asks the same way. */
+  private asked: { videoId: string; options: LoadOptions } | null = null;
+  private readonly budget = new RecoveryBudget();
+  private readonly watchdog = new StallWatchdog();
+  private healthTimer: ReturnType<typeof setInterval> | null = null;
+  private retryTimer: ReturnType<typeof setTimeout> | null = null;
+  /** The stream is lost, but there is still audio to hear before it has to be picked up. */
+  private pendingRecovery: { why: string; newVisitor: boolean } | null = null;
+  /** See [betweenStreams]. */
+  private between: { sec: number; play: boolean } | null = null;
+  /** Segment requests that failed in a row with nothing new buffered since. */
+  private segmentFailures = { count: 0, bufferedTo: 0 };
+  /** Ends the wait for a starting stream at once, for an error that settles it. */
+  private failStart: ((error: unknown) => void) | null = null;
   /** The response the playing track streams from, when it has direct URLs; the video picture comes from it too. */
   private direct: ResolvedPlayer | null = null;
   /** An addon stream is loaded: Shaka's requests go through dechord-media:// (addons/media.ts). */
@@ -208,8 +248,8 @@ export class YouTubeEngine {
   private trackAbort: AbortController | null = null;
   private preferredCodecs: string[];
 
-  /** Raised when a track can't be played at all, after every fallback. */
-  onFatal: (videoId: string, message: string, permanent: boolean) => void = () => {};
+  /** Raised when a track can't be played at all, after every fallback; [atSec] is where it stopped. */
+  onFatal: (videoId: string, message: string, permanent: boolean, atSec: number) => void = () => {};
   /** Raised when the engine moved a track to another client mid-playback. */
   onRecovered: (track: LoadedTrack) => void = () => {};
   /** Optional dual-deck equal-power crossfade hook for upgrading seamlessly from normal to lossless. */
@@ -223,8 +263,18 @@ export class YouTubeEngine {
     return this.loading;
   }
 
+  /**
+   * Set while a lost stream is being swapped for another and the element is
+   * empty: where the track goes on from, and whether it plays then. An empty
+   * element always says "paused at 0:00" and forgets what it is told, so the
+   * controls below keep a pause, a play or a seek here until there is a stream.
+   */
+  betweenStreams(): { readonly sec: number; readonly play: boolean } | null {
+    return this.between;
+  }
+
   currentTimeSec(): number {
-    if (!this.exclusiveSession) return this.audio.currentTime;
+    if (!this.exclusiveSession) return this.between?.sec ?? this.audio.currentTime;
     const { currentTimeSec, syncedAtMs, paused, clockFlowing, durationSec } = this.exclusiveSession;
     if (paused || !clockFlowing) return currentTimeSec;
     const elapsed = Math.min(0.25, Math.max(0, (performance.now() - syncedAtMs) / 1000));
@@ -238,7 +288,8 @@ export class YouTubeEngine {
   }
 
   isPaused(): boolean {
-    return this.exclusiveSession ? this.exclusiveSession.paused : this.audio.paused;
+    if (this.exclusiveSession) return this.exclusiveSession.paused;
+    return this.between ? !this.between.play : this.audio.paused;
   }
 
   syncExclusiveSnapshot(snap: { currentTimeSec: number; durationSec: number; paused: boolean; clockFlowing?: boolean }): void {
@@ -279,6 +330,10 @@ export class YouTubeEngine {
       this.exclusiveSession.syncedAtMs = performance.now();
       return desktop?.exclusiveAudio?.resume() ?? Promise.resolve();
     }
+    if (this.between) {
+      this.between.play = true;
+      return Promise.resolve();
+    }
     this.audio.muted = false;
     return this.audio.play();
   }
@@ -292,7 +347,8 @@ export class YouTubeEngine {
       void desktop?.exclusiveAudio?.pause();
       return;
     }
-    this.audio.pause();
+    if (this.between) this.between.play = false;
+    else this.audio.pause();
   }
 
   seekControl(seconds: number): void {
@@ -307,7 +363,8 @@ export class YouTubeEngine {
       this.audio.dispatchEvent(new Event('seeked'));
       return;
     }
-    this.audio.currentTime = clamped;
+    if (this.between) this.between.sec = clamped;
+    else this.audio.currentTime = clamped;
   }
 
   clearExclusiveSession(stopHardware = true): void {
@@ -336,6 +393,8 @@ export class YouTubeEngine {
     // otherwise, which is Safari: unsupported, but it must not crash.
     const opus = typeof MediaSource !== 'undefined' && MediaSource.isTypeSupported('audio/webm; codecs="opus"');
     this.preferredCodecs = opus ? ['opus', 'mp4a'] : ['mp4a'];
+    // Back online: carry on at once rather than when the next backoff ends.
+    if (typeof window !== 'undefined') window.addEventListener('online', () => this.retrySegments(0));
   }
 
   private async ensurePlayer(): Promise<shaka.Player> {
@@ -367,11 +426,9 @@ export class YouTubeEngine {
         stallSkip: 0,
         bufferBehind: 30,
         retryParameters: { maxAttempts: 1, baseDelay: 1000, backoffFactor: 1, fuzzFactor: 0.5, timeout: 30_000 },
-        // A refusal is handled by moving to the next client (onShakaError);
+        // A refusal is handled by asking for fresh URLs (onShakaError);
         // retrying it would only collect more 403s.
-        failureCallback: (error: shaka.util.Error) => {
-          if (!isRefusal(error)) player.retryStreaming(RETRY_STREAMING_SECONDS);
-        },
+        failureCallback: (error: shaka.util.Error) => this.onSegmentFailure(error),
       },
     });
     await player.attach(this.audio);
@@ -386,7 +443,7 @@ export class YouTubeEngine {
 
   /** Pays the cold costs before the first tap (InnerTubeXResolver.warm): the session, the player script, BotGuard. */
   async warm(): Promise<void> {
-    this.yt ??= await getInnertube();
+    this.yt = await getInnertube();
     await botguard.init().catch((error: unknown) => trackLog.w(`BotGuard warm-up failed: ${String(error)}`));
   }
 
@@ -395,12 +452,20 @@ export class YouTubeEngine {
    * actually flowing; rejects with [UnplayableError] for a settled "no",
    * [SupersededError] if another load replaced this one.
    */
-  async load(
-    videoId: string,
-    { startSec = 0, autoplay = true, meta = null, inParty = false, youtubeOnly = false, isVideo = false, prefetch = false }: LoadOptions = {},
-  ): Promise<LoadedTrack> {
+  async load(videoId: string, options: LoadOptions = {}): Promise<LoadedTrack> {
+    this.budget.reset();
+    this.between = null;
+    return this.loadTrack(videoId, options, null);
+  }
+
+  /** [load], or with [resume] the same track picked up where its stream failed. */
+  private async loadTrack(videoId: string, options: LoadOptions, resume: Resume | null): Promise<LoadedTrack> {
+    const { startSec = 0, autoplay = true, meta = null, inParty = false, youtubeOnly = false, isVideo = false, prefetch = false } = options;
     const generation = ++this.generation;
     this.loading = true;
+    this.failStart = null;
+    this.asked = { videoId, options };
+    this.watchHealth(false);
     this.abandonTrack();
     const started = performance.now();
     trackLog.i(`loading at ${startSec.toFixed(1)}s`, videoId);
@@ -468,11 +533,16 @@ export class YouTubeEngine {
       }
       this.proxyMedia = false;
       this.addonPlaying = null;
-      this.yt ??= await timed('InnerTube session', videoId, getInnertube);
+      this.yt = await timed('InnerTube session', videoId, getInnertube);
       void botguard.init().catch((error: unknown) => trackLog.w(`BotGuard init failed: ${String(error)}`, videoId));
 
       const skip = new Set<PlayerClientName>();
       let lastError: unknown = null;
+      const draws = visitorDraws(resume !== null);
+      if (resume?.newVisitor) {
+        this.yt = (await freshVisitor(this.yt, videoId, 'the last one was refused mid-track', draws)) ?? this.yt;
+        this.checkCurrent(generation);
+      }
       let yt = this.yt;
       let signed = false;
       // YouTube Premium audio: only a signed-in session is offered itag 774
@@ -494,7 +564,9 @@ export class YouTubeEngine {
       for (let attempt = 0; attempt < CLIENT_ATTEMPTS; attempt++) {
         let resolved: ResolvedPlayer;
         try {
-          resolved = await timed('player request', videoId, () => resolvePlayer(yt, videoId, skip, signed));
+          resolved = await timed('player request', videoId, () => resolveStream(yt, videoId, skip, signed, draws));
+          // A capped visitor was swapped for another on the way: that one asks from here on.
+          if (!signed) yt = this.yt = resolved.yt;
         } catch (error) {
           if (premiumRoute) {
             leavePremiumRoute(describe(error));
@@ -519,8 +591,16 @@ export class YouTubeEngine {
           if (fromAddon) return fromAddon;
           addonFailed = true;
         }
+        const fromSec = resume ? this.placeSec(startSec) : startSec;
+        if (resolved.capped && fromSec > CAPPED_SECONDS) {
+          // Nothing past the first minute will come from these URLs.
+          lastError = new Error(`${resolved.client}'s URLs stop before ${Math.round(fromSec)}s`);
+          trackLog.w(`${describe(lastError)}; trying the next client`, videoId);
+          skip.add(resolved.client);
+          continue;
+        }
         try {
-          const track = await this.startStream(player, resolved, startSec, autoplay, generation);
+          const track = await this.startStream(player, resolved, startSec, autoplay, generation, resume !== null);
           trackLog.i(
             `playing via ${track.client}, ${track.format}, first audio after ${Math.round(performance.now() - started)}ms`,
             videoId,
@@ -544,7 +624,19 @@ export class YouTubeEngine {
           return track;
         } catch (error) {
           if (error instanceof SupersededError) throw error;
+          // Switched away mid-start: whatever broke then says nothing about this client.
+          this.checkCurrent(generation);
           lastError = error;
+          // Refused from the start by a client that needs no token: it's this visitor, not the client.
+          if (isRefusal(error) && !signed && !usesWebPo(resolved.client)) {
+            const fresh = await freshVisitor(yt, videoId, `${resolved.client} refused the stream`, draws);
+            this.checkCurrent(generation);
+            if (fresh) {
+              yt = this.yt = fresh;
+              attempt--;
+              continue;
+            }
+          }
           skip.add(resolved.client);
           excludeClient(videoId, resolved.client, `streaming failed: ${describe(error)}`, resolved.signed);
           if (premiumRoute && attempt === CLIENT_ATTEMPTS - 1) {
@@ -876,7 +968,7 @@ export class YouTubeEngine {
       .catch((failure: unknown) => {
         if (failure instanceof SupersededError) return;
         void this.stop();
-        this.onFatal(videoId, describe(failure), failure instanceof UnplayableError);
+        this.onFatal(videoId, describe(failure), failure instanceof UnplayableError, at);
       });
   }
 
@@ -1085,7 +1177,7 @@ export class YouTubeEngine {
     if (picked && playing.retried) {
       this.addonPlaying = null;
       void this.stop();
-      this.onFatal(playing.key, describe(error), false);
+      this.onFatal(playing.key, describe(error), false, resumeAt);
       return;
     }
     this.addonPlaying = picked ? { ...playing, retried: true } : null;
@@ -1103,7 +1195,7 @@ export class YouTubeEngine {
       .catch((failure: unknown) => {
         if (failure instanceof SupersededError) return;
         void this.stop();
-        this.onFatal(playing.key, describe(failure), failure instanceof UnplayableError);
+        this.onFatal(playing.key, describe(failure), failure instanceof UnplayableError, resumeAt);
       });
   }
 
@@ -1113,11 +1205,19 @@ export class YouTubeEngine {
     startSec: number,
     autoplay: boolean,
     generation: number,
+    resuming: boolean,
   ): Promise<LoadedTrack> {
     const { videoId, client, info, signed } = resolved;
     await this.clearExclusiveSessionAsync();
     this.checkCurrent(generation);
     clearExclusiveFallbackReason();
+    // Picked up again: what was buffered played on while the new URLs were
+    // fetched, and the listener may have sought or paused meanwhile.
+    if (resuming) {
+      this.between ??= this.audio.readyState > 0 ? { sec: this.audio.currentTime, play: !this.audio.paused } : { sec: startSec, play: autoplay };
+      startSec = this.between.sec;
+      autoplay = this.between.play;
+    }
     await player.unload();
     this.adapter?.dispose();
     this.adapter = null;
@@ -1133,25 +1233,54 @@ export class YouTubeEngine {
     this.checkCurrent(generation);
     const mode = direct ? 'direct' : 'SABR';
 
-    await timed(`${client} ${mode} load`, videoId, () =>
-      player.load(`data:application/dash+xml;base64,${btoa(manifest)}`, startSec, 'application/dash+xml'),
-    );
+    // A refusal can come at any point from here to the first audio, and none
+    // of the waits below ends on one: play() in particular stays pending for
+    // as long as no data comes, which left the track on "loading" for good.
+    let fail: (error: unknown) => void = () => {};
+    const refused = new Promise<never>((_, reject) => (fail = reject));
+    refused.catch(() => undefined);
+    this.failStart = fail;
+
+    await Promise.race([
+      timed(`${client} ${mode} load`, videoId, () =>
+        player.load(`data:application/dash+xml;base64,${btoa(manifest)}`, startSec, 'application/dash+xml'),
+      ),
+      refused,
+    ]);
     this.checkCurrent(generation);
     const selected = this.selectAudio(player);
     const format = `${selected.label} ${mode}`;
     if (direct) this.direct = resolved;
 
+    // The element holds a stream again, and with it its own position and play state.
+    const between = this.between;
+    this.between = null;
+    if (between) {
+      if (Math.abs(between.sec - startSec) > 0.05) this.audio.currentTime = between.sec;
+      autoplay = between.play;
+      this.audio.muted = !autoplay;
+    }
+
+    const starting: Promise<unknown>[] = [this.firstAudio(generation), refused];
     if (autoplay) {
       this.audio.muted = false;
-      await this.audio.play().catch((error: unknown) => {
+      const playing = this.audio.play().catch((error: unknown) => {
         // Autoplay without a gesture is refused; the track is loaded and the
         // play button will start it.
         if (error instanceof DOMException && error.name === 'NotAllowedError') {
           trackLog.w('autoplay was blocked by the browser; waiting for a tap', videoId);
-        } else throw error;
+          return;
+        }
+        // Paused before the first note. That is the listener's doing, not the stream's.
+        if (error instanceof DOMException && error.name === 'AbortError') return;
+        throw error;
       });
+      starting[0] = Promise.all([playing, starting[0]]);
     }
-    await this.firstAudio(generation);
+    await Promise.race(starting);
+    this.checkCurrent(generation);
+    this.failStart = null;
+    this.watchHealth(true);
 
     const basic = info.basic_info;
     return {
@@ -1326,14 +1455,17 @@ export class YouTubeEngine {
     const audio = this.audio;
     if (audio.readyState >= (HTMLMediaElement.HAVE_FUTURE_DATA ?? 3)) return Promise.resolve();
     return new Promise((resolve, reject) => {
-      const done = () => {
+      const settle = () => {
         clearTimeout(timer);
         audio.removeEventListener('canplay', done);
+      };
+      const done = () => {
+        settle();
         if (generation !== this.generation) reject(new SupersededError('Replaced by a newer load'));
         else resolve();
       };
       const timer = setTimeout(() => {
-        audio.removeEventListener('canplay', done);
+        settle();
         reject(new Error(`no audio within ${FIRST_AUDIO_TIMEOUT_MS / 1000}s`));
       }, FIRST_AUDIO_TIMEOUT_MS);
       audio.addEventListener('canplay', done);
@@ -1341,33 +1473,172 @@ export class YouTubeEngine {
   }
 
   /**
-   * After the track started: if googlevideo refused this client (HTTP 401/403,
-   * or stream protection saying a token is required), exclude it and pick the
-   * track up on the next client where it stopped. Anything else is the
-   * server's pacing or a transient failure, which the failure callback retries.
+   * Shaka gave up on something. A refused stream (HTTP 401/403, or stream
+   * protection saying a token is required), a URL that is gone and a dead
+   * media pipeline all need new URLs; anything else is the server's pacing or
+   * a passing failure, which [onSegmentFailure] retries.
    */
   private onShakaError(error: shaka.util.Error) {
     if (this.addonPlaying) return this.recoverAddon(error);
     const current = this.current;
     const line = `Shaka error ${error.code} (severity ${error.severity}): ${describe(error)}`;
-    if (!isRefusal(error) && !isMediaDeath(error)) {
+    const refused = isRefusal(error);
+    const gone = failureKind(error) === 'gone';
+    if (!refused && !gone && !isMediaDeath(error)) {
       trackLog.d(line, current?.videoId ?? null);
       return;
     }
-    trackLog.w(line, current?.videoId ?? null);
-    if (this.loading || !current || error.severity !== shaka.util.Error.Severity.CRITICAL) return;
-    // Recover once per track and client; later errors from the same stream are echoes.
+    trackLog.w(`${line}; ${this.whereabouts()}`, current?.videoId ?? null);
+    // SABR's refusals arrive marked recoverable, and nothing retried them: the
+    // buffer ran out and the track sat silent. A refusal is one whatever its severity.
+    if (!gone && !refused && error.severity !== shaka.util.Error.Severity.CRITICAL) return;
+    // Still waiting for the first audio: that load moves on now, not when its wait runs out.
+    if (this.loading) return this.failStart?.(error);
+    if (!current) return;
+    // An expired URL (paused for hours) only needs asking again; any other refusal is about this visitor.
+    const newVisitor = refused && !usesWebPo(current.client) && !current.signed && !isExpiredUrl(uriOf(error));
+    const why = isCappedUrl(uriOf(error)) ? 'this visitor’s URLs stop after about a minute' : describe(error);
+    this.recover(why, newVisitor);
+  }
+
+  /** A segment request failed in a way that may pass: ask again, slower each time, then with new URLs. */
+  private onSegmentFailure(error: shaka.util.Error) {
+    if (isRefusal(error) || failureKind(error) === 'gone') return;
+    // SABR paces delivery by answering with no media, which Shaka calls a
+    // failure; that is normal, so only the stall watchdog ends it. Addon
+    // streams keep their own rule (recoverAddon).
+    if (this.adapter || this.addonPlaying) {
+      this.player?.retryStreaming(RETRY_STREAMING_SECONDS);
+      return;
+    }
+    const bufferedTo = this.bufferedToSec();
+    const failures = this.segmentFailures;
+    if (bufferedTo > failures.bufferedTo + 0.5 || bufferedTo < failures.bufferedTo - 0.5) failures.count = 0;
+    failures.bufferedTo = bufferedTo;
+    failures.count++;
+    const status = statusOf(error);
+    const wait = retryDelaySec(failures.count, status, headerOf(error, 'retry-after'));
+    trackLog.w(
+      `segment ${failures.count} in a row failed (${describe(error)}); ${isOffline() ? 'offline, ' : ''}again in ${wait}s; ${this.whereabouts()}`,
+      this.current?.videoId ?? null,
+    );
+    if (failures.count > MAX_SEGMENT_RETRIES && !isOffline() && !this.loading) {
+      failures.count = 0;
+      this.recover(`segments kept failing: ${describe(error)}`, false);
+      return;
+    }
+    this.retrySegments(wait);
+  }
+
+  /**
+   * Lets Shaka ask again for the segment it stopped at, in [delaySec]. The wait
+   * is ours rather than Shaka's: once it has a retry scheduled it ignores an
+   * earlier one, and coming back online must not sit out a long backoff.
+   */
+  private retrySegments(delaySec: number) {
+    if (this.retryTimer !== null) clearTimeout(this.retryTimer);
+    this.retryTimer = setTimeout(() => {
+      this.retryTimer = null;
+      if (this.current && !this.adapter && this.player?.getMediaElement()) this.player.retryStreaming(0.1);
+    }, delaySec * 1000);
+  }
+
+  /**
+   * Picks the track up where it is, on fresh URLs. What is already buffered
+   * plays on while they are fetched. Bounded by [RecoveryBudget]; the track
+   * the listener has since switched to is never touched (loadTrack's generation).
+   */
+  private recover(why: string, newVisitor: boolean) {
+    const current = this.current;
+    const asked = this.asked;
+    if (!current || !asked || this.loading) return;
+    // The last recovery didn't hold. There is no hurry while there is audio
+    // left to hear, so the next one waits for the end of it: that spaces out
+    // what YouTube is asked, and never cuts off sound the listener already has.
+    if (this.budget.struggling && this.bufferedToSec() - this.audio.currentTime > LOW_BUFFER_SEC) {
+      if (!this.pendingRecovery) trackLog.d(`stream lost again (${why}); playing what is buffered first`, current.videoId);
+      this.pendingRecovery ??= { why, newVisitor };
+      return;
+    }
+    this.pendingRecovery = null;
+    // One recovery at a time: later errors from the same stream are echoes.
     this.current = null;
-    excludeClient(current.videoId, current.client, `stream error ${error.code}`, current.signed);
-    const resumeAt = this.audio.currentTime;
-    const wasPlaying = !this.audio.paused;
-    this.load(current.videoId, { startSec: resumeAt, autoplay: wasPlaying })
-      .then((track) => this.onRecovered(track))
+    const step = this.budget.next();
+    const atSec = this.audio.currentTime;
+    trackLog.w(`stream lost (${why}); ${step === 'same-client' ? 'asking for fresh URLs' : step}; ${this.whereabouts()}`, current.videoId);
+    if (step === 'give-up') return this.giveUp(current.videoId, new Error(STOPPED), atSec);
+    if (step === 'next-client') excludeClient(current.videoId, current.client, why, current.signed);
+    this.resume(asked, { startSec: atSec, autoplay: !this.audio.paused }, { newVisitor: newVisitor && step === 'same-client' });
+  }
+
+  private resume(asked: { videoId: string; options: LoadOptions }, at: { startSec: number; autoplay: boolean }, how: Resume) {
+    // YouTube's own copy again, whatever the addons were still looking for: a recovery isn't the time to change source.
+    const options: LoadOptions = { ...asked.options, ...at, youtubeOnly: true };
+    const loading = this.loadTrack(asked.videoId, options, how);
+    const generation = this.generation;
+    loading
+      .then((track) => {
+        trackLog.i(`picked up at ${this.audio.currentTime.toFixed(1)}s via ${track.client}`, asked.videoId);
+        this.onRecovered(track);
+      })
       .catch((failure: unknown) => {
-        if (failure instanceof SupersededError) return;
-        void this.stop();
-        this.onFatal(current.videoId, describe(failure), failure instanceof UnplayableError);
+        if (failure instanceof SupersededError || generation !== this.generation) return;
+        if (failure instanceof UnplayableError) return this.giveUp(asked.videoId, failure, at.startSec);
+        // The connection may be what's wrong. Try again after a while, or once it's back.
+        const step = isOffline() ? 'same-client' : this.budget.next();
+        if (step === 'give-up') return this.giveUp(asked.videoId, new Error(STOPPED), at.startSec);
+        void whenOnline(RESUME_RETRY_MS).then(() => {
+          if (generation === this.generation) this.resume(asked, at, { newVisitor: false });
+        });
       });
+  }
+
+  /** Where the track is, also while its element is empty; [fallbackSec] when nothing knows better. */
+  private placeSec(fallbackSec: number): number {
+    return this.between?.sec ?? (this.audio.readyState > 0 ? this.audio.currentTime : fallbackSec);
+  }
+
+  private giveUp(videoId: string, failure: unknown, fallbackSec: number) {
+    const atSec = this.placeSec(fallbackSec);
+    void this.stop();
+    this.onFatal(videoId, describe(failure), failure instanceof UnplayableError, atSec);
+  }
+
+  private bufferedToSec(): number {
+    const { buffered } = this.audio;
+    return buffered && buffered.length ? buffered.end(buffered.length - 1) : 0;
+  }
+
+  /** For the log: enough to tell a cut-off stream from a slow one after the fact. */
+  private whereabouts(): string {
+    const { currentTime, readyState, paused } = this.audio;
+    return `at ${currentTime.toFixed(1)}s, buffered to ${this.bufferedToSec().toFixed(1)}s, readyState ${readyState}${paused ? ', paused' : ''}`;
+  }
+
+  /** Watches the playhead while a YouTube stream is loaded, for silence that raised no error. */
+  private watchHealth(on: boolean) {
+    if (this.healthTimer !== null) clearInterval(this.healthTimer);
+    this.healthTimer = null;
+    if (this.retryTimer !== null) clearTimeout(this.retryTimer);
+    this.retryTimer = null;
+    this.pendingRecovery = null;
+    this.watchdog.reset();
+    this.segmentFailures = { count: 0, bufferedTo: 0 };
+    if (!on) return;
+    let lastSec = this.audio.currentTime;
+    this.healthTimer = setInterval(() => {
+      const { currentTime, paused, ended, readyState } = this.audio;
+      const heard = currentTime - lastSec;
+      lastSec = currentTime;
+      // A seek is not listening.
+      if (heard > 0 && heard < 5) this.budget.heard(heard);
+      if (!this.current || this.loading) return;
+      if (this.pendingRecovery) return this.recover(this.pendingRecovery.why, this.pendingRecovery.newVisitor);
+      const starved = !paused && !ended && readyState < (HTMLMediaElement.HAVE_FUTURE_DATA ?? 3) && !isOffline();
+      if (this.watchdog.look({ now: Date.now(), positionSec: currentTime, starved })) {
+        this.recover('no audio is arriving', false);
+      }
+    }, HEALTH_CHECK_MS);
   }
 
   private clearLocalAudio(): void {
@@ -1499,6 +1770,9 @@ export class YouTubeEngine {
   async stop(): Promise<void> {
     this.generation++;
     this.abandonTrack();
+    this.watchHealth(false);
+    this.between = null;
+    this.asked = null;
     this.current = null;
     this.direct = null;
     this.addonPlaying = null;
@@ -1534,10 +1808,31 @@ function hasDirectAudio(info: YT.VideoInfo): boolean {
   return !!info.streaming_data?.adaptive_formats.some((f) => f.has_audio && !f.has_video && (f.url || f.signature_cipher || f.cipher));
 }
 
+/** The HTTP status a Shaka network error carries, or null when no answer came. */
+function statusOf(error: shaka.util.Error): number | null {
+  if (error.code !== shaka.util.Error.Code.BAD_HTTP_STATUS) return null;
+  const status: unknown = error.data?.[1];
+  return typeof status === 'number' ? status : null;
+}
+
+function uriOf(error: shaka.util.Error): string | null {
+  const uri: unknown = error.data?.[0];
+  return typeof uri === 'string' ? uri : null;
+}
+
+function headerOf(error: shaka.util.Error, name: string): string | null {
+  if (error.code !== shaka.util.Error.Code.BAD_HTTP_STATUS) return null;
+  return (error.data?.[3] as Record<string, string> | undefined)?.[name] ?? null;
+}
+
+function failureKind(error: shaka.util.Error): FailureKind {
+  return kindOfStatus(statusOf(error));
+}
+
 /** googlevideo saying no to this client, as opposed to pacing or a network blip. */
-function isRefusal(error: shaka.util.Error): boolean {
-  const status = error.data?.[1];
-  if (error.code === shaka.util.Error.Code.BAD_HTTP_STATUS && (status === 401 || status === 403)) return true;
+function isRefusal(error: unknown): boolean {
+  if (!(error instanceof shaka.util.Error)) return false;
+  if (failureKind(error) === 'refused') return true;
   // The adapter's "Server streaming error": stream protection status 3, a token is required.
   return error.code === shaka.util.Error.Code.HTTP_ERROR && error.data?.[0] === 'Server streaming error';
 }
@@ -1559,6 +1854,17 @@ function isMediaDeath(error: shaka.util.Error): boolean {
 }
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+const isOffline = () => typeof navigator !== 'undefined' && navigator.onLine === false;
+
+/** Between attempts to pick a track up when even asking for its URLs failed. */
+const RESUME_RETRY_MS = 5_000;
+
+/** Waits [ms], or while offline until the connection is back. */
+async function whenOnline(ms: number): Promise<void> {
+  if (!isOffline()) return sleep(ms);
+  await new Promise<void>((resolve) => window.addEventListener('online', () => resolve(), { once: true }));
+}
 
 function describe(error: unknown): string {
   if (error instanceof shaka.util.Error) {

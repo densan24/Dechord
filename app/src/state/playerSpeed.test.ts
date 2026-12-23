@@ -18,6 +18,7 @@ vi.mock('@/playback/youtube/engine', () => ({
     currentTimeSec = () => this.audio.currentTime;
     isPaused = () => this.audio.paused;
     isLoading = () => false;
+    betweenStreams = () => null;
   },
 }));
 vi.mock('@/playback/youtube/videoDeck', () => ({ followVideo: vi.fn() }));

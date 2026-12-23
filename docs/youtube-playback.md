@@ -50,6 +50,29 @@ Phase 3, 2026-10-15. Chromium 145 (Playwright's build) and Firefox 158, both wit
 
 **Shaka's DASH-only build has no `data:` URI plugin** (error 1000). The engine uses the compiled build.
 
+## When a stream stops
+
+**Some visitors only get the first minute.** YouTube runs an experiment (`fexp=…52227522…` in the stream URL) under which VISIONOS URLs answer 403 for everything past roughly the first 60 s.
+- The group follows the *visitor data*, not the track: the same visitor always gets it, a new one draws again. Others measured 10–20% of visitors (OpenTubeX #4325, NewPipe #13824).
+- YouTube.js keeps the session, visitor included, in IndexedDB (`innertube_session_data`) for good. An unlucky install therefore had every song cut off, restarts included. The old answer was to skip VISIONOS for ten minutes and go to WEB and MWEB, which stop at 60–70 s themselves (below).
+- This is read from others' measurements and from the code, not yet from a log of an affected PC. The track log now says it outright: "asking YouTube for a new visitor: VISIONOS's URLs stop after about a minute".
+
+**What the engine does** (`streamHealth.ts` has the rules, `engine.ts` applies them):
+
+| What happens | What it does |
+| --- | --- |
+| The response's URLs are marked as capped | Another visitor, before the track starts (three draws at most) |
+| 401 / 403 mid-track | Fresh URLs as another visitor, from the same position; the client is only left after two of those |
+| The URL's own `expire` has passed, 404, 410 | Fresh URLs, same visitor |
+| 429, 5xx, dropped requests | The same segment again after 2, 4, 8… 30 s (a 429's `Retry-After` first); after five in a row, fresh URLs |
+| Offline | Waits, and asks again the moment the connection is back |
+| No audio for 12 s and no error | Fresh URLs |
+| Six recoveries in a row that don't hold | An error, with the position kept: Play goes on from there |
+
+- What is already buffered plays on while fresh URLs are fetched. A second recovery soon after the first waits until 8 s are left, which spaces the requests out.
+- While the element is between two streams it is empty, and forgets what it is told. `engine.betweenStreams()` holds the position and the play/pause choice; every control goes through it.
+- Signed-in requests never change visitor.
+
 ## Open
 
 **The web clients' streams still stop at ~60–70 s** (YTMUSIC over SABR, and YTMUSIC over direct URLs with `pot`).

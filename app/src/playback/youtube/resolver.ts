@@ -3,6 +3,7 @@ import { config } from '@/config';
 import { withTimeout } from '@/lib/withTimeout';
 import { trackLog } from '../trackLog';
 import { botguard } from './botguard';
+import { isCappedUrl } from './streamHealth';
 
 /**
  * Which identity asks YouTube for a track, in order (prompt §5.2 step 5,
@@ -73,6 +74,16 @@ export interface ResolvedPlayer {
   yt: Innertube;
   /** Asked as the signed-in user, through the extension. */
   signed: boolean;
+  /** Its direct URLs only serve about the first minute (streamHealth.ts); another visitor's may serve it all. */
+  capped: boolean;
+}
+
+/** Whether the audio URLs a client that needs no token handed out belong to the capped experiment. */
+function hasCappedAudio(client: PlayerClientName, info: YT.VideoInfo): boolean {
+  if (usesWebPo(client)) return false;
+  return !!info.streaming_data?.adaptive_formats.some(
+    (f) => f.has_audio && !f.has_video && (isCappedUrl(f.url) || isCappedUrl(f.signature_cipher) || isCappedUrl(f.cipher)),
+  );
 }
 
 // ---- Verdicts and exclusions ----------------------------------------------------
@@ -153,10 +164,14 @@ const SIGNED_ORDER: readonly PlayerClientName[] = ['WEB', 'MWEB', 'VISIONOS'];
 export function clientsFor(videoId: string, signed = false): PlayerClientName[] {
   const entries = excluded.get(keyOf(videoId, signed));
   const now = Date.now();
-  return (signed ? SIGNED_ORDER : clientOrder()).filter((client) => {
+  const order = signed ? SIGNED_ORDER : clientOrder();
+  const open = order.filter((client) => {
     const until = entries?.get(client);
     return until === undefined || until <= now;
   });
+  // Every client sitting out would leave the track dead for ten minutes
+  // however often it is tapped; asking them all again is the better answer.
+  return open.length ? open : [...order];
 }
 
 /** Signing in or out changes what YouTube will serve; old verdicts don't apply (StreamResolver.onSessionChanged). */
@@ -212,6 +227,8 @@ export async function playerRequest(
   );
 }
 
+const offline = () => typeof navigator !== 'undefined' && navigator.onLine === false;
+
 /** Why a playability status is a verdict on the track rather than on the client, or null if it isn't. */
 const AGE_GATE = /confirm your age|age-restricted|inappropriate for some users|sign in to confirm/;
 
@@ -264,7 +281,7 @@ export async function resolvePlayer(
       const playable = !!streaming?.server_abr_streaming_url || !!streaming?.adaptive_formats.some((f) => f.has_audio && !f.has_video);
       if (status === 'OK' && playable) {
         trackLog.d(`${client}${signed ? ' (signed in)' : ''} answered OK in ${ms}ms`, videoId);
-        return { videoId, client, info, yt, signed };
+        return { videoId, client, info, yt, signed, capped: hasCappedAudio(client, info) };
       }
       const reason = info.playability_status?.reason ?? (status === 'OK' ? 'no audio stream in the response' : status ?? 'no status');
       lastReason = reason;
@@ -276,7 +293,10 @@ export async function resolvePlayer(
       excludeClient(videoId, client, `${status}: ${reason} (${ms}ms)`, signed);
     } catch (error) {
       lastReason = String(error);
-      excludeClient(videoId, client, `request failed: ${String(error)}`, signed);
+      // No answer at all says nothing about the client: a dropped connection
+      // must not keep all three away from this track once it's back.
+      if (offline() || error instanceof TypeError) trackLog.w(`${client} couldn't be reached: ${lastReason}`, videoId);
+      else excludeClient(videoId, client, `request failed: ${lastReason}`, signed);
     }
   }
 
