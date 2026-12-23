@@ -313,10 +313,13 @@ What each open report found, and what still has to be seen on a real device. Det
 
 | Report | State | Still open |
 |---|---|---|
-| Windows: songs stop within about a minute (PR #14 comments) | Recovery at the same second, and capped sessions avoided. Tested against a fake server. | The cause is not confirmed on an affected PC. Needs ten songs past 70 seconds on Danny's PC, with the Debug log if one stops. |
-| #15: Quick Settings buttons do nothing | Cause found and fixed: the listener was never registered in a WebView. | Needs a press of each button on the OnePlus 7T, also with the screen locked and after a long pause. |
+| Windows: songs stop within about a minute (PR #14 comments) | Recovery at the same second, and capped sessions avoided. The installed Windows app played ten of ten songs past 80 seconds from a stand-in for YouTube that cuts streams after a minute. | The cause is not confirmed on an affected PC, and YouTube refuses GitHub's runners. Needs ten songs past 70 seconds on Danny's PC, with the Debug log if one stops. |
+| #15: Quick Settings buttons do nothing | Cause found and fixed: the listener was never registered in a WebView. Every button pressed on Android 14 and 16 emulators: the shade, the lock screen, a headset's button with the screen off. | Needs a press of each button on the OnePlus 7T (Android 12), also after a long pause. |
 | #15: Google sign-in on Android | Not built. Account settings now says plainly that the app uses no account. | Danny's decision. It changes §7 and needs a Google Cloud OAuth client and a fixed signing key: `docs/youtube-signin.md`, "In the Android app". |
-| #16: Settings covered, phone navigation | Tabs with the player in one floating bar, Settings in the top bar, every sidebar page on Library. Measured in Chromium at 360 × 800. | Needs a look on the OnePlus 7T, with gestures and with the three buttons. |
+| #16: Settings covered, phone navigation | Tabs with the player in one floating bar, Settings in the top bar, every sidebar page on Library. Measured on Android 14 and 16 emulators, with gestures and with the three buttons. | Needs a look on the OnePlus 7T. |
+| Found on the way: a connection YouTube takes for a bot was reported as an age restriction | Fixed: it says what it is and isn't held against the song. | Nothing. |
+
+**Devices workflow.** `devices.yml` installs the built apps on Windows and Android and uses them, with YouTube's answers replaced by a stand-in. It is not a required check. `docs/youtube-playback.md`, "Checking a build on a real system", has the command for a real connection.
 
 **Signing.** The APK is signed with a debug key made afresh in each CI run, so Android refuses to install one build over another, and uninstalling first deletes the library kept on the phone. A fixed key would end that. The Windows installer is unsigned.
 

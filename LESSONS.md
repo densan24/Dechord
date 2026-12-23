@@ -69,7 +69,7 @@ This is the durable technical learning log for Arena and ChatGPT. Record verifie
 - **Verified cause:** not yet confirmed on an affected PC. Other projects measured it: some visitors are put in an experiment (`fexp=52227522` in the stream URL) whose VISIONOS URLs answer 403 past about the first minute, and the assignment follows the visitor data. YouTube.js keeps one visitor in IndexedDB, so a capped one was reused for every song and every start. What is verified here: a single 403, 404 or expired URL ended the song on the old code.
 - **Fix / decision:** URLs carrying the experiment are refused and resolved again with a new visitor; a failed segment is retried, then the stream is resolved again and carries on from the same second, within a budget (`streamHealth.ts`, `resolveStream.ts`, `engine.ts`).
 - **Regression coverage:** `streamHealth.test.ts`, `resolveStream.test.ts`, `engineRecovery.test.ts` (17 of its 19 tests fail on the old code).
-- **Caveats:** measured against a fake server in Chromium, not against YouTube. If every visitor is capped the song still ends with an error.
+- **Caveats:** measured against a stand-in for the server, in the installed Windows app and in the APK, not against YouTube. If every visitor is capped the song still ends with an error.
 - **Evidence:** PR #17; OpenTubeX PR 4325; `docs/youtube-playback.md`, "When a stream stops".
 
 ### 2026-12-23 — Android's WebView has no `navigator.mediaSession`
@@ -78,7 +78,7 @@ This is the durable technical learning log for Arena and ChatGPT. Record verifie
 - **Verified cause:** the listener for the native buttons was registered after `if (!('mediaSession' in navigator)) return;`. WebView never has that API (Chromium switches it off there), so the listener was never registered in the app, while metadata, sent from elsewhere, still arrived.
 - **Fix / decision:** native listeners are registered before any browser feature check. Never put native code behind a web API's presence.
 - **Regression coverage:** `playerMediaKeys.test.ts` runs with `mediaSession` deleted from `navigator`.
-- **Caveats:** the button-to-player path is tested from the bridge event on; the Java side is compiled in CI but not yet confirmed on a phone.
+- **Caveats:** pressed for real on Android 14 and 16 emulators (`scripts/devices/android.mjs`): the shade, the lock screen, a headset's button with the screen off. Not yet on the OnePlus 7T.
 - **Evidence:** PR #17.
 
 ### 2026-12-23 — A z-index can't lift anything out of a transformed layer
@@ -87,5 +87,23 @@ This is the durable technical learning log for Arena and ChatGPT. Record verifie
 - **Verified cause:** the drawer was inside AppShell's page layer, which has a `transform` and so is a stacking context of its own. The mini-player is a later sibling of that layer, so it painted over the drawer whatever z-index the drawer had.
 - **Fix / decision:** no drawer. Whatever must stay above the page belongs beside that layer (`PhoneDock`), and page content is padded by `--phone-dock-height`.
 - **Regression coverage:** `PhoneDock.test.tsx`, `styles/phoneDock.test.ts`.
-- **Caveats:** happy-dom has no layout; overlap was measured by hand in Chromium at 360 × 800.
+- **Caveats:** happy-dom has no layout; overlap is measured on Android 14 and 16 emulators, with gestures and with three buttons (`scripts/devices/android.mjs`).
+- **Evidence:** PR #17.
+
+### 2026-12-23 — "Sign in to confirm" is two different refusals
+- **Area:** playback (`app/src/playback/youtube/resolver.ts`).
+- **Symptom:** every song reported as age-restricted, and not asked for again for ten minutes.
+- **Verified cause:** YouTube answers `LOGIN_REQUIRED` both for an age gate ("Sign in to confirm your age") and for a connection it takes for a bot ("Sign in to confirm you’re not a bot"). The age gate's pattern matched the words they share. Seen in the installed Windows app on a GitHub runner, whose address YouTube refuses; a new visitor is refused there too.
+- **Fix / decision:** `BotCheckError`: never remembered against the song, one new visitor, then the signed-in session if there is one, then a message that says what it is. Match a refusal on the words that set it apart.
+- **Regression coverage:** `resolverRefusals.test.ts`, `resolveStream.test.ts`, `engineRecovery.test.ts`.
+- **Caveats:** the reasons are matched in English, as YouTube.js asks for them.
+- **Evidence:** PR #17, Devices run 51410451320.
+
+### 2026-12-23 — Test the built app from outside, and suspect the test first
+- **Area:** CI (`.github/workflows/devices.yml`, `scripts/devices/`).
+- **Symptom:** presses of Next in Quick Settings had no effect in the emulator, though Play and Pause worked.
+- **Verified cause:** the test. With Quick Settings pulled out to full size its footer covered the card's lower half, and the tap opened the power menu. Counting the presses that reach the page showed it: those never did, while twelve sent straight to the media session all counted.
+- **Fix / decision:** drive the installed app over DevTools and replace only YouTube's answers (`youtube.mjs`), so the shipped build is what runs. When a press fails, first find out whether it arrived.
+- **Regression coverage:** the Devices workflow, on pull requests that touch it and by hand.
+- **Caveats:** `uiautomator dump` describes nothing while the card's clock runs: pause before reading the screen. YouTube refuses GitHub's addresses, so real songs need a person's own connection.
 - **Evidence:** PR #17.

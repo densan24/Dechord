@@ -251,24 +251,25 @@ if (playing) {
     expect(now.state === PLAYING && now.title?.includes(SONGS[0][1]), JSON.stringify(now));
   });
   shell('settings put system screen_off_timeout 1800000');
-  await pressAll('Quick Settings', async () => {
-    shell('cmd statusbar expand-settings');
+  // The shade as one pull brings it down. Pulled out to full size on this screen,
+  // its footer lies over the card's lower half and takes the presses meant for it.
+  const pullDown = async () => {
+    shell('cmd statusbar expand-notifications');
     await sleep(3000);
-  });
+  };
+  await pressAll('Quick Settings', pullDown);
   shell('cmd statusbar collapse');
 
   await check('goes on playing behind another app', async () => {
     await play(SONGS[1][1]);
     shell('input keyevent KEYCODE_HOME');
-    await eventually(at, (t) => t > 0.5 && t < 30, 'the song should have started', 15_000);
+    // Long enough for the song before it to be gone.
+    await sleep(6000);
     const before = await at();
     await sleep(6000);
     expect((await at()) > before + 4, 'it stopped');
   });
-  await pressAll('Quick Settings over another app', async () => {
-    shell('cmd statusbar expand-settings');
-    await sleep(3000);
-  });
+  await pressAll('Quick Settings over another app', pullDown);
   shell('cmd statusbar collapse');
 
   shell('locksettings set-disabled false');
