@@ -1,14 +1,16 @@
 /**
  * Installs the APK on the attached Android device or emulator and uses it as
- * its owner would: plays from YouTube, then presses the media card's buttons in
- * Quick Settings and on the lock screen, and measures the phone's navigation
- * against the system's own bar in both of its forms.
+ * its owner would: plays a song, then presses the media card's buttons in Quick
+ * Settings and on the lock screen, and measures the phone's navigation against
+ * the system's own bar in both of its forms. The songs come from the stand-in
+ * for YouTube (youtube.mjs), so this runs where YouTube refuses to serve.
  *
  *   node scripts/devices/android.mjs app-debug.apk [folder for screenshots]
  */
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { attach, listen, logOf, note, sleep } from './page.mjs';
+import { standIn } from './youtube.mjs';
 
 const [apk, shots = 'device-shots'] = process.argv.slice(2);
 const APP = 'in.dechord.app';
@@ -88,17 +90,19 @@ const PAUSED = '2';
 // ---- The app ---------------------------------------------------------------------------
 
 let page = null;
-async function connect() {
+let youtube = null;
+async function connect({ real = false } = {}) {
   page?.close();
   const pid = await eventually(() => shell(`pidof ${APP} || true`), Boolean, 'the app should be running', 20_000);
   adb('forward', '--remove-all');
   adb('forward', `tcp:${PORT}`, `localabstract:webview_devtools_remote_${pid}`);
   page = await attach({ port: PORT });
+  if (!real) youtube = await standIn(page);
 }
 
 adb('install', '-r', '-g', apk);
 shell(`am start -W -n ${APP}/.MainActivity`);
-await connect();
+await connect({ real: true });
 const about = {
   android: shell('getprop ro.build.version.release'),
   size: shell('wm size').split(' ').at(-1),
@@ -121,20 +125,29 @@ await page.run((songs) => {
   }));
   localStorage.setItem('dechord:library', JSON.stringify({ likes, history: [], playlists: [], saved: [], disliked: [] }));
 }, SONGS);
-await page.open('/library/songs');
 
 const title = () => page.run(() => document.querySelector('[data-mini-player] button')?.getAttribute('aria-label') ?? null);
 const paused = async () => (await page.playhead())?.paused ?? null;
 
+const play = (name) => page.run((song) => document.querySelector(`button[aria-label="Play ${song}"]`).click(), name);
+
 let playing = false;
-await check('the app starts as the Android app, with its proxy', async () => {
+await check('the app starts as the Android app, and its proxy reaches YouTube', async () => {
   expect(await page.run(() => window.dechordNative === true), 'dechordNative is not set');
+  const [status, start] = await page.run(async () => {
+    const response = await fetch('https://www.youtube.com/sw.js_data');
+    return [response.status, (await response.text()).slice(0, 4)];
+  });
+  expect(status === 200 && start === ")]}'", `YouTube answered ${status} ${start}`);
 });
-await check('a song plays from YouTube past 75 seconds', async () => {
-  await page.run((name) => document.querySelector(`button[aria-label="Play ${name}"]`).click(), SONGS[0][1]);
+await connect();
+await page.open('/library/songs');
+await check('a song whose stream is cut after a minute plays past it', async () => {
+  await play(SONGS[0][1]);
   const heard = await listen(page, 75);
   playing = heard.reached > 5;
   note(`Log of ${SONGS[0][0]}`, logOf(page, SONGS[0][0]).slice(0, 40).join('\n'), heard.why ? 'warning' : 'notice');
+  note('The stand-in', `${youtube.players.join('\n')}\n${[...youtube.errors].join('\n')}`);
   expect(!heard.why, `${heard.why} at ${heard.reached.toFixed(0)}s`);
   return `started in ${heard.started}ms, ${heard.silence}ms of silence`;
 });
@@ -259,7 +272,9 @@ for (const mode of ['threebutton', 'gestural']) {
   shell(`cmd overlay enable-exclusive --category com.android.internal.systemui.navbar.${mode}`);
   await sleep(4000);
   await connect();
-  await page.open('/library');
+  await page.open('/library/songs');
+  await play(SONGS[0][1]);
+  await page.until(() => !!document.querySelector('[data-mini-player]'), [], 15_000, 'the small player').catch((error) => console.log(error.message));
   await check(`${mode}: Settings and the tabs are clear of the system's bars`, async () => {
     const { web, parts, barTop, statusBottom } = await measure();
     shot(`navigation-${mode}`);
@@ -268,6 +283,7 @@ for (const mode of ['threebutton', 'gestural']) {
     const facts = `page ${parts.width}x${parts.height}, tabs end at ${Math.round(navBottom)}, bar starts at ${barTop}; Settings starts at ${Math.round(gearTop)}, status bar ends at ${statusBottom}`;
     expect(navBottom <= barTop, facts);
     expect(gearTop >= statusBottom, facts);
+    expect(parts.player && parts.player.bottom <= parts.nav.top, `the small player is not clear of the tabs: ${JSON.stringify(parts.player)} over ${JSON.stringify(parts.nav)}`);
     expect(parts.gearHit && parts.tabs.every(([, hit]) => hit), `something covers a button: ${JSON.stringify(parts.tabs)} settings ${parts.gearHit}`);
     return facts;
   });

@@ -18,7 +18,7 @@ export async function attach({ port, timeout = 60_000 }) {
   let target = null;
   for (;;) {
     try {
-      const list = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
+      const list = await (await fetch(`http://localhost:${port}/json/list`)).json();
       target = list.find((t) => t.type === 'page' && !t.url.startsWith('devtools:') && t.webSocketDebuggerUrl);
     } catch {
       // Not listening yet.
@@ -34,6 +34,7 @@ export async function attach({ port, timeout = 60_000 }) {
   });
   let id = 0;
   const waiting = new Map();
+  const listeners = new Map();
   const lines = [];
   const started = Date.now();
   socket.onmessage = ({ data }) => {
@@ -50,6 +51,7 @@ export async function attach({ port, timeout = 60_000 }) {
       const { exception, text } = message.params.exceptionDetails;
       lines.push({ at: Date.now() - started, text: `UNCAUGHT ${exception?.description ?? text}` });
     }
+    listeners.get(message.method)?.(message.params);
   };
   // Gone (the app quit, or its page crashed): an answer that can't come must not be waited for.
   let gone = null;
@@ -95,8 +97,13 @@ export async function attach({ port, timeout = 60_000 }) {
     lines,
     run,
     send,
+    on: (method, listener) => listeners.set(method, listener),
     until: until_,
     close: () => socket.close(),
+    /** Why there is no page to talk to any more, or null. */
+    get gone() {
+      return gone?.message ?? null;
+    },
     /** Loads one of the app's pages afresh. */
     async open(path) {
       const origin = await run(() => location.origin === 'null' ? `${location.protocol}//${location.host}` : location.origin);
@@ -138,6 +145,7 @@ export async function listen(page, seconds, { startWithin = 45 } = {}) {
     await sleep(250);
     const now = Date.now();
     const head = await page.playhead().catch(() => null);
+    if (page.gone) return { started, reached, silence, why: page.gone };
     const t = head?.t ?? 0;
     if (started === null) {
       // The last song's position is still there until the new one loads.
