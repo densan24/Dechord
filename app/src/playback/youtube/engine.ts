@@ -41,6 +41,7 @@ import {
 import { getInnertube, getSignedInnertube } from './innertube';
 import { premiumRouteActive } from './premium';
 import {
+  BotCheckError,
   CLIENT_ATTEMPTS,
   usesWebPo,
   excludeClient,
@@ -573,10 +574,11 @@ export class YouTubeEngine {
             attempt = -1;
             continue;
           }
-          // An age gate is a verdict on the visitor, not the track: ask again
-          // as the signed-in user, through the extension (prompt §5.3).
-          if (!(error instanceof UnplayableError && error.ageGated) || signed || !ytAuthSnapshot().signedIn) throw error;
-          trackLog.i('age-restricted; asking again signed in', videoId);
+          // An age gate and a bot check are verdicts on the visitor, not the
+          // track: ask again as the signed-in user, through the extension (prompt §5.3).
+          const botCheck = error instanceof BotCheckError;
+          if (!(botCheck || (error instanceof UnplayableError && error.ageGated)) || signed || !ytAuthSnapshot().signedIn) throw error;
+          trackLog.i(`${botCheck ? 'taken for a bot' : 'age-restricted'}; asking again signed in`, videoId);
           yt = await timed('signed-in InnerTube session', videoId, getSignedInnertube);
           signed = true;
           skip.clear();

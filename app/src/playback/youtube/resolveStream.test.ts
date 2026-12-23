@@ -4,8 +4,12 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const renewInnertube = vi.fn();
 const resolvePlayer = vi.fn();
 vi.mock('./innertube', () => ({ renewInnertube: (yt: unknown) => renewInnertube(yt) }));
-vi.mock('./resolver', () => ({ resolvePlayer: (...args: unknown[]) => resolvePlayer(...args) }));
+vi.mock('./resolver', () => ({
+  BotCheckError: class extends Error {},
+  resolvePlayer: (...args: unknown[]) => resolvePlayer(...args),
+}));
 
+import { BotCheckError } from './resolver';
 import { resolveStream, visitorDraws } from './resolveStream';
 
 /** A session whose visitor YouTube cuts off after a minute, or not. */
@@ -62,6 +66,35 @@ describe('resolveStream', () => {
   it('never changes who a signed-in listener is', async () => {
     const resolved = await resolveStream(visitor('me', true), 'song', none, true);
     expect(nameOf(resolved.yt)).toBe('me');
+    expect(renewInnertube).not.toHaveBeenCalled();
+  });
+
+  it('keeps a capped answer when the next visitor is refused outright', async () => {
+    renewInnertube.mockResolvedValue(visitor('b', false));
+    resolvePlayer.mockImplementationOnce(async (yt: unknown) => ({ yt, client: 'VISIONOS', capped: true })).mockRejectedValueOnce(new BotCheckError());
+    const resolved = await resolveStream(visitor('a', true), 'song', none, false);
+    expect(nameOf(resolved.yt)).toBe('a');
+  });
+});
+
+describe('a visitor YouTube takes for a bot', () => {
+  it('is swapped for another', async () => {
+    renewInnertube.mockResolvedValue(visitor('b', false));
+    resolvePlayer.mockRejectedValueOnce(new BotCheckError());
+    const resolved = await resolveStream(visitor('a', false), 'song', none, false);
+    expect(nameOf(resolved.yt)).toBe('b');
+  });
+
+  it('is swapped once: after that it is the address, not the visitor', async () => {
+    renewInnertube.mockResolvedValue(visitor('b', false));
+    resolvePlayer.mockRejectedValue(new BotCheckError());
+    await expect(resolveStream(visitor('a', false), 'song', none, false)).rejects.toBeInstanceOf(BotCheckError);
+    expect(renewInnertube).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves a signed-in listener who they are', async () => {
+    resolvePlayer.mockRejectedValue(new BotCheckError());
+    await expect(resolveStream(visitor('me', false), 'song', none, true)).rejects.toBeInstanceOf(BotCheckError);
     expect(renewInnertube).not.toHaveBeenCalled();
   });
 });

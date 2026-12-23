@@ -145,16 +145,19 @@ const youtube = {
   visitor: 0,
   asked: [] as string[],
   excluded: [] as string[],
-  resolve: null as null | ((client: Client) => void | Promise<void>),
+  resolve: null as null | ((client: Client, visitor: number) => void | Promise<void>),
 };
 const session = (n: number) => ({ visitor: n });
+/** The listener's own session, as a visitor number. */
+const SIGNED_IN = 100;
 
 vi.mock('./innertube', () => ({
   getInnertube: async () => session(youtube.visitor),
-  getSignedInnertube: vi.fn(),
+  getSignedInnertube: async () => session(SIGNED_IN),
   renewInnertube: async () => session(++youtube.visitor),
 }));
 vi.mock('./resolver', () => ({
+  BotCheckError: class extends Error {},
   CLIENT_ATTEMPTS: 3,
   usesWebPo: (client: Client) => client !== 'VISIONOS',
   excludeClient: (_id: string, client: Client) => youtube.excluded.push(client),
@@ -166,7 +169,7 @@ vi.mock('./resolver', () => ({
     const client = (['VISIONOS', 'WEB', 'MWEB'] as const).find((c) => !skip.has(c) && !youtube.excluded.includes(c));
     if (!client) throw new Error('No YouTube client would play this track');
     youtube.asked.push(`${videoId}:${client}@${yt.visitor}`);
-    await youtube.resolve?.(client);
+    await youtube.resolve?.(client, yt.visitor);
     return {
       videoId,
       client,
@@ -186,7 +189,11 @@ vi.mock('./botguard', () => ({
 }));
 vi.mock('./premium', () => ({ premiumRouteActive: () => false }));
 
+const auth = vi.hoisted(() => ({ signedIn: false }));
+vi.mock('@/extension/useYtAuth', () => ({ ytAuthSnapshot: () => auth }));
+
 import { YouTubeEngine } from './engine';
+import { BotCheckError } from './resolver';
 
 // ---- The failures ---------------------------------------------------------------------------
 
@@ -227,6 +234,7 @@ beforeEach(() => {
   Object.defineProperty(navigator, 'onLine', { configurable: true, get: () => online });
   Object.assign(fake, { loads: [], loadedAt: [], player: null });
   Object.assign(youtube, { capped: [false], visitor: 0, asked: [], excluded: [], resolve: null });
+  auth.signedIn = false;
 });
 
 afterEach(() => {
@@ -339,6 +347,25 @@ describe('refused before the first note', () => {
     const track = await loading;
     expect(track.client).toBe('VISIONOS');
     expect(youtube.asked).toEqual(['song:VISIONOS@0', 'song:VISIONOS@1']);
+  });
+});
+
+describe('a connection YouTube takes for a bot', () => {
+  beforeEach(() => {
+    youtube.resolve = (_client, visitor) => {
+      if (visitor !== SIGNED_IN) throw new BotCheckError();
+    };
+  });
+
+  it('plays as the signed-in listener, which is what YouTube asks for', async () => {
+    auth.signedIn = true;
+    await playing();
+    expect(youtube.asked).toEqual(['song:VISIONOS@0', 'song:VISIONOS@1', `song:VISIONOS@${SIGNED_IN}`]);
+  });
+
+  it('is reported as one when nobody is signed in', async () => {
+    await expect(playing()).rejects.toBeInstanceOf(BotCheckError);
+    expect(youtube.asked).toHaveLength(2);
   });
 });
 

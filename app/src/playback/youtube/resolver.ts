@@ -65,6 +65,19 @@ export class UnplayableError extends Error {
   }
 }
 
+/**
+ * YouTube takes the connection for a bot: a shared or hosting address, a VPN.
+ * It says nothing about the track, so it is never remembered against it.
+ * Signing in is what YouTube asks for, so a signed-in request may get past.
+ */
+export class BotCheckError extends Error {
+  override readonly name = 'BotCheckError';
+
+  constructor() {
+    super('YouTube is turning this connection away as a suspected bot. Try another network, turn off any VPN, or wait a while.');
+  }
+}
+
 /** A client answered OK, with a stream to play (direct URLs, a SABR URL, or both). */
 export interface ResolvedPlayer {
   videoId: string;
@@ -230,14 +243,18 @@ export async function playerRequest(
 const offline = () => typeof navigator !== 'undefined' && navigator.onLine === false;
 
 /** Why a playability status is a verdict on the track rather than on the client, or null if it isn't. */
-const AGE_GATE = /confirm your age|age-restricted|inappropriate for some users|sign in to confirm/;
+const AGE_GATE = /confirm your age|age-restricted|inappropriate for some users/;
+/** "Sign in to confirm you’re not a bot", under the same LOGIN_REQUIRED as an age gate. */
+const BOT_CHECK = /not a bot/;
 
 function permanentReason(status: string | undefined, reason: string | undefined, signedIn: boolean): string | null {
   const text = (reason ?? '').toLowerCase();
   if (AGE_GATE.test(text)) {
     return signedIn
       ? 'YouTube won’t serve this age-restricted track to this account. Check the account’s age is verified on YouTube.'
-      : 'This track is age-restricted. Sign in to YouTube Music in this browser to play it.';
+      : config.native
+        ? 'This track is age-restricted, and YouTube only plays those signed in.'
+        : 'This track is age-restricted. Sign in to YouTube Music in this browser to play it.';
   }
   if (/country|region/.test(text)) return 'This track isn’t available in your country';
   if (/private/.test(text)) return 'This track is private';
@@ -250,7 +267,8 @@ function permanentReason(status: string | undefined, reason: string | undefined,
 /**
  * Walks the clients until one answers OK. Each refusal is logged; if every
  * client refuses for a reason that is about the track, the verdict is
- * remembered so retries above this layer are answered without a request.
+ * remembered so retries above this layer are answered without a request. A
+ * bot check is about the connection instead: see [BotCheckError].
  *
  * @param skip clients the caller has already seen fail at the streaming stage.
  * @param signed [yt] is the signed-in instance (getSignedInnertube).
@@ -269,6 +287,7 @@ export async function resolvePlayer(
   let lastReason = 'No YouTube client would play this track';
   let permanent: string | null = null;
   let ageGated = false;
+  let botCheck = false;
 
   for (const client of candidates) {
     const started = performance.now();
@@ -285,6 +304,11 @@ export async function resolvePlayer(
       }
       const reason = info.playability_status?.reason ?? (status === 'OK' ? 'no audio stream in the response' : status ?? 'no status');
       lastReason = reason;
+      if (BOT_CHECK.test(reason.toLowerCase())) {
+        botCheck = true;
+        trackLog.w(`${client}${signed ? ' (signed in)' : ''} refused this connection: ${status}: ${reason} (${ms}ms)`, videoId);
+        continue;
+      }
       const verdict = permanentReason(status, reason, signed);
       if (verdict) {
         permanent = verdict;
@@ -304,5 +328,6 @@ export async function resolvePlayer(
     rememberUnplayable(videoId, signed, permanent, ageGated);
     throw new UnplayableError(permanent, ageGated);
   }
+  if (botCheck) throw new BotCheckError();
   throw new Error(lastReason);
 }

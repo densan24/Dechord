@@ -90,6 +90,7 @@ vi.mock('./youtube/innertube', () => ({
 }));
 
 vi.mock('./youtube/resolver', () => ({
+  BotCheckError: class extends Error {},
   CLIENT_ATTEMPTS: 1,
   usesWebPo: () => false,
   excludeClient: vi.fn(),
