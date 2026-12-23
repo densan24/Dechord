@@ -65,14 +65,25 @@ function screen() {
 }
 const tap = ({ left, top, right, bottom }) => shell(`input tap ${(left + right) >> 1} ${(top + bottom) >> 1}`);
 
-/** A button of the media card, wherever the system shows it. */
-function cardButton(which) {
-  const id = { play: 'actionPlayPause', pause: 'actionPlayPause', next: 'actionNext', previous: 'actionPrev' }[which];
-  const nodes = screen().filter((n) => n.app === 'com.android.systemui' && n.right > n.left);
-  const found = nodes.find((n) => n.id.endsWith(`/${id}`) && (which === 'next' || which === 'previous' || n.label.toLowerCase() === which))
-    ?? nodes.find((n) => n.label.toLowerCase() === which);
-  if (!found) throw new Error(`the media card has no ${which} button; it shows ${nodes.map((n) => n.label || n.text).filter(Boolean).join(' | ').slice(0, 400)}`);
-  return found;
+/**
+ * Where the media card's buttons are, wherever the system shows it. Read while
+ * paused: the system never calls a screen with a running clock settled, and
+ * describes none that isn't.
+ */
+async function card() {
+  let last = null;
+  let nodes = [];
+  for (let i = 0; i < 12; i++) {
+    nodes = screen().filter((n) => n.app === 'com.android.systemui' && n.right > n.left && n.bottom > n.top);
+    const button = (id, word) => nodes.find((n) => n.id.endsWith(`/${id}`)) ?? nodes.find((n) => n.label.toLowerCase().startsWith(word));
+    const found = { toggle: button('actionPlayPause', 'play'), next: button('actionNext', 'next'), previous: button('actionPrev', 'previous') };
+    const places = Object.values(found).every(Boolean) && Object.values(found).map((n) => [n.left, n.top]).join();
+    // Twice in the same place: the panel has stopped moving.
+    if (places && places === last) return found;
+    last = places;
+    await sleep(700);
+  }
+  throw new Error(`no media card with its buttons; the screen has ${nodes.map((n) => n.label || n.text).filter(Boolean).join(' | ').slice(0, 400)}`);
 }
 /** What Android believes the app is doing. */
 function session() {
@@ -133,7 +144,7 @@ const play = (name) => page.run((song) => document.querySelector(`button[aria-la
 
 let playing = false;
 await check('the app starts as the Android app, and its proxy reaches YouTube', async () => {
-  expect(await page.run(() => window.dechordNative === true), 'dechordNative is not set');
+  await page.until(() => window.dechordNative === true, [], 30_000, 'dechordNative');
   const [status, start] = await page.run(async () => {
     const response = await fetch('https://www.youtube.com/sw.js_data');
     return [response.status, (await response.text()).slice(0, 4)];
@@ -147,40 +158,58 @@ await check('a song whose stream is cut after a minute plays past it', async () 
   const heard = await listen(page, 75);
   playing = heard.reached > 5;
   note(`Log of ${SONGS[0][0]}`, logOf(page, SONGS[0][0]).slice(0, 40).join('\n'), heard.why ? 'warning' : 'notice');
-  note('The stand-in', `${youtube.players.join('\n')}\n${[...youtube.errors].join('\n')}`);
   expect(!heard.why, `${heard.why} at ${heard.reached.toFixed(0)}s`);
   return `started in ${heard.started}ms, ${heard.silence}ms of silence`;
 });
 
+const at = async () => (await page.playhead())?.t ?? 0;
+const isPlaying = async () => {
+  await eventually(paused, (p) => p === false, 'the song should be playing');
+  await eventually(() => session().state, (s) => s === PLAYING, 'Android should show it playing');
+};
+const isPaused = async () => {
+  await eventually(paused, (p) => p === true, 'the song should be paused');
+  await eventually(() => session().state, (s) => s === PAUSED, 'Android should show it paused');
+};
+
 async function pressAll(where, show) {
-  const now = await title();
-  const playingBefore = SONGS.find(([, name]) => now?.includes(name))?.[1];
-  for (const [which, done] of [
-    ['pause', async () => eventually(paused, (p) => p === true, 'the song should be paused')],
-    ['play', async () => eventually(paused, (p) => p === false, 'the song should be playing')],
-    ['next', async () => {
-      const at = Math.max(0, SONGS.findIndex(([, name]) => name === playingBefore));
-      await eventually(title, (t) => t?.includes(SONGS[at + 1][1]), `${SONGS[at + 1][1]} should be on`);
-    }],
-    // A song that has been on a few seconds starts over; one that just began gives way to the one before it.
-    ['previous', async (before) => {
-      const was = await title();
-      await eventually(async () => ({ title: await title(), t: (await page.playhead())?.t }), (now) => now.title !== was || now.t < before, 'the song should start over or give way to the one before it');
-    }],
-  ]) {
-    await check(`${where}: ${which}`, async () => {
-      if (which === 'previous') await eventually(async () => (await page.playhead())?.t ?? 0, (t) => t > 6, 'the song should have been on a while', 30_000);
-      await show();
-      const button = cardButton(which);
-      const before = (await page.playhead())?.t ?? 0;
-      tap(button);
-      await done(before);
-      if (which === 'pause' || which === 'play') {
-        await eventually(() => session().state, (s) => s === (which === 'play' ? PLAYING : PAUSED), `Android should show it ${which === 'play' ? 'playing' : 'paused'}`);
-      }
-    });
-    await sleep(1500);
-  }
+  let buttons = null;
+  await check(`${where}: the song's card is there, with its buttons`, async () => {
+    shell('input keyevent KEYCODE_MEDIA_PAUSE');
+    await isPaused();
+    await show();
+    buttons = await card();
+    shot(where.toLowerCase().replaceAll(' ', '-'));
+  });
+  if (!buttons) return;
+  const press = (which) => tap(buttons[which]);
+  await check(`${where}: play`, async () => {
+    press('toggle');
+    await isPlaying();
+  });
+  await sleep(1500);
+  await check(`${where}: pause`, async () => {
+    press('toggle');
+    await isPaused();
+  });
+  await sleep(1500);
+  await check(`${where}: next`, async () => {
+    const was = await title();
+    press('next');
+    await eventually(title, (t) => t !== was, 'another song should be on');
+    await isPlaying();
+    return (await title()).replace('Open player: ', '');
+  });
+  await check(`${where}: previous starts the song over, and pressed again goes one back`, async () => {
+    const was = await title();
+    await eventually(at, (t) => t > 6, 'the song should have been on a while', 20_000);
+    press('previous');
+    await eventually(at, (t) => t < 5, 'the song should start over');
+    expect((await title()) === was, `it went to ${await title()}`);
+    press('previous');
+    await eventually(title, (t) => t !== was, 'the song before it should be on');
+    await isPlaying();
+  });
 }
 
 if (playing) {
@@ -188,48 +217,56 @@ if (playing) {
     const now = session();
     expect(now.state === PLAYING && now.title?.includes(SONGS[0][1]), JSON.stringify(now));
   });
+  shell('settings put system screen_off_timeout 1800000');
   await pressAll('Quick Settings', async () => {
     shell('cmd statusbar expand-settings');
-    await sleep(2500);
-    shot('quick-settings');
+    await sleep(3000);
   });
   shell('cmd statusbar collapse');
 
-  await check('goes on playing behind another app, and its buttons work there', async () => {
+  await check('goes on playing behind another app', async () => {
+    await play(SONGS[1][1]);
     shell('input keyevent KEYCODE_HOME');
-    await sleep(1500);
-    const before = (await page.playhead()).t;
-    await sleep(5000);
-    expect((await page.playhead()).t > before + 3, 'it stopped');
-    shell('cmd statusbar expand-settings');
-    await sleep(2500);
-    tap(cardButton('pause'));
-    await eventually(paused, (p) => p === true, 'the song should be paused');
-    tap(cardButton('play'));
-    await eventually(paused, (p) => p === false, 'the song should be playing');
-    shell('cmd statusbar collapse');
+    await eventually(at, (t) => t > 0.5 && t < 30, 'the song should have started', 15_000);
+    const before = await at();
+    await sleep(6000);
+    expect((await at()) > before + 4, 'it stopped');
   });
+  await pressAll('Quick Settings over another app', async () => {
+    shell('cmd statusbar expand-settings');
+    await sleep(3000);
+  });
+  shell('cmd statusbar collapse');
 
   shell('locksettings set-disabled false');
+  await play(SONGS[2][1]);
+  await sleep(2000);
   shell('input keyevent KEYCODE_SLEEP');
-  await sleep(3000);
-  await check('goes on playing with the screen off', async () => {
-    const before = (await page.playhead()).t;
-    await sleep(8000);
-    expect((await page.playhead()).t > before + 6, 'it stopped');
+  await check('screen off: a stream cut after a minute plays on', async () => {
+    const refusedBefore = youtube.refused;
+    const heard = await listen(page, 90);
+    note(`Log of ${SONGS[2][0]}, screen off`, logOf(page, SONGS[2][0]).slice(0, 40).join('\n'), heard.why ? 'warning' : 'notice');
+    expect(!heard.why, `${heard.why} at ${heard.reached.toFixed(0)}s`);
+    return `${heard.silence}ms of silence, ${youtube.refused - refusedBefore} ranges refused on the way`;
   });
-  await check('a headset’s button pauses and plays with the screen off', async () => {
+  await check('screen off: the next song starts by itself', async () => {
+    const was = await title();
+    const ended = await eventually(title, (t) => t !== was, 'the next song should be on', 130_000).then(() => Date.now());
+    await eventually(at, (t) => t > 3 && t < 60, 'the next song should be playing', 20_000);
+    return `${(await title()).replace('Open player: ', '')}, 3s in after ${((Date.now() - ended) / 1000).toFixed(1)}s`;
+  });
+  await check('screen off: a headset’s button pauses, and plays after a minute and a half', async () => {
     shell('input keyevent KEYCODE_MEDIA_PAUSE');
-    await eventually(paused, (p) => p === true, 'the song should be paused');
+    await isPaused();
     await sleep(90_000);
     shell('input keyevent KEYCODE_MEDIA_PLAY');
-    await eventually(paused, (p) => p === false, 'the song should be playing after a pause of 90 seconds');
+    await isPlaying();
   });
   await pressAll('Lock screen', async () => {
     shell('input keyevent KEYCODE_WAKEUP');
-    await sleep(2000);
-    shot('lock-screen');
+    await sleep(2500);
   });
+  note('The stand-in', `${youtube.refused} ranges refused\n${youtube.players.join('\n')}\n${[...youtube.errors].join('\n')}`);
   shell('input keyevent KEYCODE_WAKEUP');
   shell('wm dismiss-keyguard');
   await sleep(1500);
