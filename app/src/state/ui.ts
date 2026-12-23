@@ -23,9 +23,6 @@ interface UiState {
   setFullScreen: (open: boolean) => void;
   setFullScreenPhase: (phase: FullScreenPhase) => void;
   finishCloseFullScreen: () => void;
-  /** The sidebar as a drawer, below 484px where it's otherwise hidden. */
-  drawerOpen: boolean;
-  setDrawerOpen: (open: boolean) => void;
   /** The extension install banner, dismissed for this tab only. */
   installBannerDismissed: boolean;
   dismissInstallBanner: () => void;
@@ -117,8 +114,6 @@ export const useUi = create<UiState>()((set) => ({
   setFullScreenPhase: (phase) => set({ fullScreenPhase: phase, fullScreen: phase !== 'closed' }),
   finishCloseFullScreen: () =>
     set((s) => (s.fullScreenPhase === 'closing' ? { fullScreenPhase: 'closed', fullScreen: false } : s)),
-  drawerOpen: false,
-  setDrawerOpen: (drawerOpen) => set({ drawerOpen }),
   installBannerDismissed: sessionStorage.getItem(BANNER_KEY) === '1',
   dismissInstallBanner: () => {
     sessionStorage.setItem(BANNER_KEY, '1');

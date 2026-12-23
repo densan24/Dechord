@@ -9,7 +9,7 @@ import { handleBack } from './androidBack';
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 beforeEach(() => {
-  useUi.setState({ fullScreen: false, fullScreenPhase: 'closed', fullScreenPanel: null, sidePanel: null, drawerOpen: false });
+  useUi.setState({ fullScreen: false, fullScreenPhase: 'closed', fullScreenPanel: null, sidePanel: null });
 });
 
 afterEach(() => {
@@ -45,12 +45,10 @@ describe('handleBack', () => {
     act(() => root.unmount());
   });
 
-  it('closes the side panel and the drawer', () => {
-    useUi.setState({ sidePanel: 'lyrics', drawerOpen: true });
+  it('closes the side panel', () => {
+    useUi.setState({ sidePanel: 'lyrics' });
     expect(handleBack()).toBe(true);
     expect(ui().sidePanel).toBeNull();
-    expect(handleBack()).toBe(true);
-    expect(ui().drawerOpen).toBe(false);
     expect(handleBack()).toBe(false);
   });
 });

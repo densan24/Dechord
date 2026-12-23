@@ -46,4 +46,10 @@ describe('client walk order', () => {
     excludeClient('excluded-track', 'VISIONOS', 'test refusal');
     expect(clientsFor('excluded-track')).toEqual(['WEB', 'MWEB']);
   });
+
+  it('asks them all again when every client is excluded, rather than leaving the track dead', () => {
+    mutableConfig.desktop = true;
+    for (const client of clientsFor('refused-track')) excludeClient('refused-track', client, 'test refusal');
+    expect(clientsFor('refused-track')).toEqual(['VISIONOS', 'WEB', 'MWEB']);
+  });
 });

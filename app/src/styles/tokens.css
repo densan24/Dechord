@@ -42,6 +42,15 @@
   --side-panel-width: 300px;
   --mobile-top-bar-height: 52px;
   --mini-player-height: 52px;
+  /* The phone's bottom navigation (shell/PhoneDock.tsx): the player over the tabs. */
+  --phone-tab-bar-height: 58px;
+  --phone-dock-lift: 8px; /* above the bottom edge or the system's gesture bar */
+  --phone-dock-gap: 8px;
+  --phone-dock-folded: 48px; /* everything in the row the dock folds to */
+  --phone-dock-height: calc(
+    var(--phone-dock-lift) + var(--phone-tab-bar-height) + var(--phone-dock-gap) + var(--mini-player-height) +
+      env(safe-area-inset-bottom, 0px)
+  );
 
   /* ---- Radii ------------------------------------------------------------- */
   --radius-artwork-small: 5px; /* 40px track rows, horizontal lockups */

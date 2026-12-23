@@ -21,9 +21,13 @@ export function LinkRow({ to, icon, title, value }: { to: string; icon?: ReactNo
   return (
     <PrefetchLink to={to} className={`${icon ? settingsUi.integration : settingsUi.integrationPlain} ${settingsUi.linkRow}`}>
       {icon}
-      <span className={settingsUi.integrationName}>{title}</span>
+      {/* A phone has no room beside the title, so there the state goes under it. */}
+      <span className={settingsUi.integrationName}>
+        <span className="block">{title}</span>
+        {value && <span className="hidden truncate type-callout text-secondary max-sm:block">{value}</span>}
+      </span>
       <span className={settingsUi.value}>
-        {value}
+        {value && <span className="max-sm:hidden">{value}</span>}
         <ChevronRight size={16} />
       </span>
     </PrefetchLink>
@@ -167,7 +171,7 @@ export default function SettingsPage() {
         {!q && (
           <footer className="mt-6 mb-2 text-center type-caption-1 leading-[18px] text-secondary">
             <p className="flex flex-wrap items-center justify-center gap-x-2">
-              <span>Dechord Desktop</span>
+              <span>{config.native ? 'Dechord for Android' : 'Dechord Desktop'}</span>
               {COLOPHON_LINKS.map((link) => (
                 <a
                   key={link.label}
