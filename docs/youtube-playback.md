@@ -73,9 +73,27 @@ Phase 3, 2026-10-15. Chromium 145 (Playwright's build) and Firefox 158, both wit
 - While the element is between two streams it is empty, and forgets what it is told. `engine.betweenStreams()` holds the position and the play/pause choice; every control goes through it.
 - Signed-in requests never change visitor.
 
+## When YouTube takes the connection for a bot
+
+`/player` answers `LOGIN_REQUIRED: Sign in to confirm you’re not a bot`, for every client alike. Measured on GitHub's Windows runners (2026-12-23): the session, the player script and BotGuard all work from there, only the player answer is refused, and a new visitor is refused the same way. It is the address: a data centre, a VPN, an address many phones share.
+
+- The words "sign in to confirm" also start YouTube's age gate, and Dechord used to read one for the other: it said the song was age-restricted and didn't ask again for ten minutes. `BotCheckError` (`resolver.ts`) is its own answer now, never held against the song.
+- One new visitor is asked for, then the signed-in session where there is one (that is what YouTube asks for), then the listener is told what it is and what may help.
+
+## Checking a build on a real system
+
+The **Devices** workflow installs the built apps and uses them: the Windows installer on Windows, the APK in an emulator with Android 14 and 16. It is not a required check. YouTube refuses the runners, so `scripts/devices/youtube.mjs` stands in for it: it answers the app's own requests through DevTools, and cuts every visitor off after a minute of its second song, half of them without the mark that gives it away.
+
+Real songs need a person's own connection. On a PC with Node 22 and the installed app:
+
+```
+Dechord.exe --remote-debugging-port=9333
+node scripts/devices/playback.mjs --port 9333 --songs 10 --seconds 80
+```
+
 ## Open
 
-**Whether the capped VISIONOS session is what stopped Danny's PC is not confirmed.** "When a stream stops" describes it from other projects' measurements and a local fake of the server. The Debug log (Settings › Debug log) of a PC where it happened would settle it: look for "asking YouTube for a new visitor" or a 403 about a minute in.
+**Whether the capped VISIONOS session is what stopped Danny's PC is not confirmed.** "When a stream stops" describes it from other projects' measurements and a stand-in for the server. The Windows installer played ten of ten songs past 80 s against that stand-in, five of them cut mid-song; YouTube itself has not been tried from a home connection. The Debug log (Settings › Debug log) of a PC where it happened would settle it: look for "asking YouTube for a new visitor" or a 403 about a minute in.
 
 **The web clients' streams still stop at ~60–70 s** (YTMUSIC over SABR, and YTMUSIC over direct URLs with `pot`).
 - Their responses keep reporting stream protection status 2, "attestation pending", even though the minted token is real: 90 bytes, against 21 for a cold-start token.

@@ -172,8 +172,38 @@ const isPaused = async () => {
   await eventually(() => session().state, (s) => s === PAUSED, 'Android should show it paused');
 };
 
+/** The presses that have reached the page, so a lost one can be told from an ignored one. */
+const heardKeys = () => page.run(() => {
+  if (!window.__keys) {
+    window.__keys = [];
+    window.Capacitor.addListener('DechordMedia', 'mediaAction', (event) => window.__keys.push(event.action));
+  }
+  return window.__keys;
+});
+
 async function pressAll(where, show) {
   let buttons = null;
+  await heardKeys();
+  /** Presses a button where it is now, which can only be read while paused; else where it last was. */
+  const press = async (which, wanted) => {
+    const from = (await heardKeys()).length;
+    let moved = '';
+    if (await paused()) {
+      const now = await card();
+      if (buttons && now[which].top !== buttons[which].top) moved = `, moved from ${buttons[which].top} to ${now[which].top}`;
+      buttons = now;
+    }
+    const { left, top, right, bottom } = buttons[which];
+    tap(buttons[which]);
+    try {
+      await eventually(heardKeys, (keys) => keys.length > from, `the ${wanted} press should have reached the page`);
+    } catch {
+      throw new Error(`the ${wanted} press never reached the app (button at ${left},${top} to ${right},${bottom}${moved})`);
+    }
+    const heard = (await heardKeys()).slice(from);
+    expect(heard.join() === wanted, `the app heard ${heard}, not ${wanted}`);
+    return moved;
+  };
   await check(`${where}: the song's card is there, with its buttons`, async () => {
     shell('input keyevent KEYCODE_MEDIA_PAUSE');
     await isPaused();
@@ -182,31 +212,34 @@ async function pressAll(where, show) {
     shot(where.toLowerCase().replaceAll(' ', '-'));
   });
   if (!buttons) return;
-  const press = (which) => tap(buttons[which]);
   await check(`${where}: play`, async () => {
-    press('toggle');
+    const moved = await press('toggle', 'play');
     await isPlaying();
+    return moved;
   });
   await sleep(1500);
   await check(`${where}: pause`, async () => {
-    press('toggle');
+    const moved = await press('toggle', 'pause');
     await isPaused();
+    return moved;
   });
   await sleep(1500);
   await check(`${where}: next`, async () => {
     const was = await title();
-    press('next');
+    const moved = await press('next', 'next');
     await eventually(title, (t) => t !== was, 'another song should be on');
     await isPlaying();
-    return (await title()).replace('Open player: ', '');
+    return (await title()).replace('Open player: ', '') + moved;
   });
   await check(`${where}: previous starts the song over, and pressed again goes one back`, async () => {
     const was = await title();
     await eventually(at, (t) => t > 11, 'the song should have been on for the 10 seconds that takes', 25_000);
-    press('previous');
-    await eventually(at, (t) => t < 6, 'the song should start over');
+    shell('input keyevent KEYCODE_MEDIA_PAUSE');
+    await isPaused();
+    await press('previous', 'previous');
+    await eventually(at, (t) => t < 1, 'the song should start over');
     expect((await title()) === was, `it went to ${await title()}`);
-    press('previous');
+    await press('previous', 'previous');
     await eventually(title, (t) => t !== was, 'the song before it should be on');
     await isPlaying();
   });
@@ -261,6 +294,21 @@ if (playing) {
     await sleep(90_000);
     shell('input keyevent KEYCODE_MEDIA_PLAY');
     await isPlaying();
+  });
+  await check('screen off: six quick presses of next, and six of previous, all count', async () => {
+    const place = async () => {
+      const now = await title();
+      return SONGS.findIndex(([, name]) => now?.includes(`: ${name} by`));
+    };
+    for (const [key, step] of [['next', 1], ['previous', -1]]) {
+      const start = await place();
+      for (let i = 0; i < 6; i++) {
+        shell(`cmd media_session dispatch ${key}`);
+        await sleep(900);
+      }
+      await eventually(place, (n) => n === start + 6 * step, `it should be on song ${start + 6 * step}`);
+      await isPlaying();
+    }
   });
   await pressAll('Lock screen', async () => {
     shell('input keyevent KEYCODE_WAKEUP');
