@@ -16,7 +16,7 @@ import {
   enabledSources,
   useLyricsSettings,
 } from '@/lyrics/settings';
-import { sourceById, type LyricsSourceId } from '@/lyrics/sources';
+import { sourceById, UNAVAILABLE_SOURCES, type LyricsSourceId } from '@/lyrics/sources';
 import { useLyrics, useLyricsUi } from '@/lyrics/useLyrics';
 import { useIsDarkTheme } from '@/lib/usePageTint';
 import { isWordSynced } from '@/lyrics/model';
@@ -472,10 +472,10 @@ function LyricsView({
       />
       {/* A floating glass capsule over the lines, revealed with the provider
           picker on hover; the same control in the side panel and full screen. */}
-      <div className="liquid-glass pointer-events-none absolute bottom-4 left-1/2 z-10 flex -translate-x-1/2 items-center gap-1 rounded-pill p-1 opacity-0 scale-[0.98] transition-[opacity,scale] duration-200 ease-out group-hover/panel:pointer-events-auto group-hover/panel:opacity-100 group-hover/panel:scale-100 focus-within:pointer-events-auto focus-within:opacity-100 focus-within:scale-100">
+      <div className="liquid-glass pointer-events-none absolute bottom-4 left-1/2 z-10 flex -translate-x-1/2 items-center gap-1 rounded-pill p-1 opacity-0 scale-[0.98] transition-[opacity,scale] duration-200 ease-out group-hover/panel:pointer-events-auto group-hover/panel:opacity-100 group-hover/panel:scale-100 focus-within:pointer-events-auto focus-within:opacity-100 focus-within:scale-100 pointer-coarse:pointer-events-auto pointer-coarse:opacity-100 pointer-coarse:scale-100">
         <button
           type="button"
-          className={`grid size-9 place-items-center rounded-pill transition-[background-color,color,scale] active:scale-95 ${
+          className={`grid size-9 place-items-center rounded-pill transition-[background-color,color,scale] active:scale-95 pointer-coarse:size-11 ${
             romanization ? 'bg-quinary text-primary' : 'text-secondary hover:bg-quinary hover:text-primary'
           }`}
           title="Pronounce"
@@ -487,7 +487,7 @@ function LyricsView({
         </button>
         <button
           type="button"
-          className={`grid size-9 place-items-center rounded-pill transition-[background-color,color,scale] active:scale-95 ${
+          className={`grid size-9 place-items-center rounded-pill transition-[background-color,color,scale] active:scale-95 pointer-coarse:size-11 ${
             translation ? 'bg-quinary text-primary' : 'text-secondary hover:bg-quinary hover:text-primary'
           }`}
           title="Translate"
@@ -543,7 +543,7 @@ function ProviderPicker({
     <div
       className={
         full
-          ? 'flex items-center justify-between pb-1 opacity-0 transition-opacity duration-200 group-hover/panel:opacity-100 focus-within:opacity-100'
+          ? 'flex items-center justify-between pb-1 opacity-0 transition-opacity duration-200 group-hover/panel:opacity-100 focus-within:opacity-100 pointer-coarse:opacity-100'
           : `pointer-events-none absolute inset-x-0 ${flushTop ? 'top-2' : PANEL_TOP} z-10 flex justify-center px-4 pt-1.5`
       }
     >
@@ -551,11 +551,11 @@ function ProviderPicker({
         className={
           full
             ? 'contents'
-            : 'liquid-glass relative flex items-center gap-1 rounded-pill p-1 opacity-0 scale-[0.98] transition-[opacity,scale] duration-200 ease-out group-hover/panel:pointer-events-auto group-hover/panel:opacity-100 group-hover/panel:scale-100 focus-within:pointer-events-auto focus-within:opacity-100 focus-within:scale-100'
+            : 'liquid-glass relative flex items-center gap-1 rounded-pill p-1 opacity-0 scale-[0.98] transition-[opacity,scale] duration-200 ease-out group-hover/panel:pointer-events-auto group-hover/panel:opacity-100 group-hover/panel:scale-100 focus-within:pointer-events-auto focus-within:opacity-100 focus-within:scale-100 pointer-coarse:pointer-events-auto pointer-coarse:opacity-100 pointer-coarse:scale-100'
         }
       >
         <button
-          className="inline-flex h-7 items-center gap-1 rounded-pill px-2.5 type-callout-emphasized text-secondary transition-colors hover:bg-quinary hover:text-primary"
+          className="inline-flex h-7 items-center gap-1 rounded-pill px-2.5 type-callout-emphasized text-secondary transition-colors hover:bg-quinary hover:text-primary pointer-coarse:h-11"
           aria-haspopup="menu"
           onClick={(e) => setAnchor(e.currentTarget)}
         >
@@ -564,7 +564,7 @@ function ProviderPicker({
         </button>
         <KaraokeControl singable={singable} />
         <button
-          className="grid size-7 place-items-center rounded-pill text-secondary transition-colors hover:bg-quinary hover:text-primary"
+          className="grid size-7 place-items-center rounded-pill text-secondary transition-colors hover:bg-quinary hover:text-primary pointer-coarse:size-11"
           aria-label="Lyric settings"
           onClick={() => setSettings(true)}
         >
@@ -583,8 +583,10 @@ function ProviderPicker({
                 <MenuItem
                   key={id}
                   checked={picked === id}
+                  disabled={Boolean(UNAVAILABLE_SOURCES[id])}
+                  description={UNAVAILABLE_SOURCES[id] && 'Unavailable'}
                   trailing={
-                    state === 'pending' ? (
+                    UNAVAILABLE_SOURCES[id] ? undefined : state === 'pending' ? (
                       <PillLoader size={13} />
                     ) : state === 'found' ? (
                       <Check size={13} />

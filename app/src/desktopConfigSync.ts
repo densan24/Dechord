@@ -26,6 +26,7 @@ export function startConfigSync(): (() => void) | undefined {
         volume: s.volume,
         muted: s.muted,
         crossfadeSec: s.crossfadeSec,
+        speed: s.speed,
         automix: s.automix,
         automixBars: s.automixBars,
         showNerdStats: s.showNerdStats,
@@ -63,6 +64,7 @@ export function startConfigSync(): (() => void) | undefined {
         disabled: s.disabled,
         preferSyllables: s.preferSyllables,
         offsetMs: s.offsetMs,
+        preview: s.preview,
       },
     });
   };
@@ -94,7 +96,7 @@ export function startConfigSync(): (() => void) | undefined {
       }
       const lyrics = saved?.lyrics;
       if (lyrics && typeof lyrics === 'object') {
-        const entry = lyrics as { order?: unknown; disabled?: unknown; preferSyllables?: unknown; offsetMs?: unknown };
+        const entry = lyrics as { order?: unknown; disabled?: unknown; preferSyllables?: unknown; offsetMs?: unknown; preview?: unknown };
         useLyricsSettings.getState().hydrate({
           ...(Array.isArray(entry.order) && {
             order: orderedSources(entry.order.filter((id): id is LyricsSourceId => typeof id === 'string')),
@@ -103,6 +105,7 @@ export function startConfigSync(): (() => void) | undefined {
             disabled: entry.disabled.filter((id): id is LyricsSourceId => typeof id === 'string'),
           }),
           ...(typeof entry.preferSyllables === 'boolean' && { preferSyllables: entry.preferSyllables }),
+          ...(typeof entry.preview === 'boolean' && { preview: entry.preview }),
           ...(typeof entry.offsetMs === 'number' && Number.isFinite(entry.offsetMs) && { offsetMs: entry.offsetMs }),
         });
       } else {

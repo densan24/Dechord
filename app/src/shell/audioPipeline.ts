@@ -31,6 +31,8 @@ export interface AudioPipelineInput {
   automix: boolean;
   automixBars: number;
   mixing: boolean;
+  /** The listener's playback speed, when one is in force. */
+  speed?: number;
   outputDeviceLabel: string | null;
   platform: string | null;
   isDesktop: boolean;
@@ -119,7 +121,7 @@ function bitExactVerdict(input: AudioPipelineInput): string {
   if (volumePct < 100) return `No — digital volume (${volumePct}%)`;
   if (mixing || runtime.deckGain < 0.999) return 'No — active mix gain';
   if (runtime.playbackRate != null && Math.abs(runtime.playbackRate - 1) > 0.001) {
-    return 'No — phase-lock rate nudge';
+    return input.speed && input.speed !== 1 ? `No — playing at ${input.speed}×` : 'No — phase-lock rate nudge';
   }
   if (runtime.exclusiveFallbackReason) {
     return `No — ${runtime.exclusiveFallbackReason}`;

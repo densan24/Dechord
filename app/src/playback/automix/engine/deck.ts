@@ -207,7 +207,7 @@ export class Deck {
     this.gain.gain.setValueAtTime(1, now);
     this.eq.reset();
     this.resetSweep();
-    this.audio.playbackRate = 1;
+    this.audio.playbackRate = this.audio.defaultPlaybackRate || 1;
   }
 
   /** Opens the filter mix's filters again. */

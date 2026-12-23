@@ -1,29 +1,126 @@
 ﻿import { party, useParty } from '@/party/listenTogether';
-import { Infinity as InfinityIcon, MoreHorizontal, X } from 'lucide-react';
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { Infinity as InfinityIcon, Menu as ReorderIcon, MoreHorizontal, Trash2, X } from 'lucide-react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import { Menu, MenuHeader, MenuItem, MenuSeparator } from '@/components/Menu';
 import { desktop, useBitPerfectBypass } from '@/desktop';
 import { Artwork } from '@/components/music/Artwork';
 import { formatDuration } from '@/components/music/links';
 import { autoplaySectionStart, upcomingUserQueueIndices, type QueueEntry } from '@/playback/queue/timeline';
+import { useMediaQuery } from '@/lib/useMediaQuery';
 import { useTurnOnAutomix } from '@/shell/AutomixWarning';
+import { useSwipe } from '@/shell/useSwipe';
 import { CROSSFADE_CHOICES, usePlayer } from '@/state/player';
 
-// Circular buttons matching FullScreenPlayer's ╬ô├┐├Ñ and ╬ô├»┬╗ circles (key colour when AutoPlay is on).
+// Circular buttons matching FullScreenPlayer's ☆ and ⋯ circles (key colour when AutoPlay is on).
 const circleButton =
-  'grid size-8 flex-none place-items-center rounded-full bg-quinary text-primary transition-colors duration-100 hover:bg-quaternary aria-pressed:text-key';
+  'relative grid size-8 flex-none place-items-center rounded-full bg-quinary text-primary transition-colors duration-100 hover:bg-quaternary aria-pressed:text-key pointer-coarse:after:absolute pointer-coarse:after:-inset-1.5';
 const list = 'flex flex-col';
 
-/** A row: 55px, [art] 40px [title] 1fr [right] 40px, gap 12px, radius 6px; a key-colour line where a drag would drop. */
+interface HandleDrag {
+  from: number;
+  over: number;
+  dy: number;
+}
+
+const SCROLL_EDGE_PX = 48;
+const SCROLL_STEP_PX = 8;
+
+/**
+ * Touch reordering (HTML5 drag-and-drop never fires for a finger): a row's
+ * handle drags it, the row under the finger takes the drop, and the list
+ * scrolls while the finger rests near an edge.
+ */
+function useHandleDrag(move: (from: number, to: number) => void) {
+  const [drag, setDrag] = useState<HandleDrag | null>(null);
+  const stop = useRef<(() => void) | null>(null);
+  useEffect(() => () => stop.current?.(), []);
+
+  const grab = useCallback(
+    (e: ReactPointerEvent<HTMLElement>, from: number) => {
+      if (!e.isPrimary || e.button !== 0) return;
+      e.preventDefault();
+      e.stopPropagation();
+      stop.current?.();
+      const scroller = e.currentTarget.closest<HTMLElement>('[data-queue-scroller]');
+      if (!scroller) return;
+      const id = e.pointerId;
+      const startY = e.clientY;
+      const startScroll = scroller.scrollTop;
+      // Where each row sits in the list: they stay put while one is dragged.
+      const slots = [...scroller.querySelectorAll<HTMLElement>('[data-queue-at]')].map((row) => {
+        const { top, bottom } = row.getBoundingClientRect();
+        return { at: Number(row.dataset.queueAt), top: top + startScroll, bottom: bottom + startScroll };
+      });
+      let y = startY;
+      let over = from;
+      let frame = 0;
+
+      const update = () => {
+        const listY = y + scroller.scrollTop;
+        over = slots.find((slot) => listY >= slot.top && listY < slot.bottom)?.at ?? over;
+        setDrag({ from, over, dy: y - startY + scroller.scrollTop - startScroll });
+      };
+      const autoscroll = () => {
+        const { top, bottom } = scroller.getBoundingClientRect();
+        const step = y < top + SCROLL_EDGE_PX ? -SCROLL_STEP_PX : y > bottom - SCROLL_EDGE_PX ? SCROLL_STEP_PX : 0;
+        const before = scroller.scrollTop;
+        if (step) scroller.scrollTop += step;
+        if (scroller.scrollTop !== before) update();
+        frame = requestAnimationFrame(autoscroll);
+      };
+      const onMove = (ev: PointerEvent) => {
+        if (ev.pointerId !== id) return;
+        y = ev.clientY;
+        update();
+      };
+      const onEnd = (ev: PointerEvent) => {
+        if (ev.pointerId !== id) return;
+        end();
+        if (ev.type === 'pointerup' && over !== from) move(from, over);
+      };
+      const end = () => {
+        cancelAnimationFrame(frame);
+        window.removeEventListener('pointermove', onMove);
+        window.removeEventListener('pointerup', onEnd);
+        window.removeEventListener('pointercancel', onEnd);
+        stop.current = null;
+        setDrag(null);
+      };
+      window.addEventListener('pointermove', onMove);
+      window.addEventListener('pointerup', onEnd);
+      window.addEventListener('pointercancel', onEnd);
+      stop.current = end;
+      update();
+      frame = requestAnimationFrame(autoscroll);
+    },
+    [move],
+  );
+
+  return { drag, grab };
+}
+
+/**
+ * A row: 55px, [art] 40px [title] 1fr [right] 40px, gap 12px, radius 6px; a
+ * key-colour line where a drag would drop. On touch screens the ⋯ is always
+ * there, a handle drags the row, and a swipe left removes it.
+ */
 function Row({
   entry,
   at,
+  touch,
+  drop,
+  lift,
+  onGrab,
   onDragStart,
   onDropAt,
   dragging,
 }: {
   entry: QueueEntry;
   at: number;
+  touch: boolean;
+  drop: 'above' | 'below' | null;
+  lift: number | null;
+  onGrab: (e: ReactPointerEvent<HTMLElement>, at: number) => void;
   onDragStart: (at: number) => void;
   onDropAt: (at: number) => void;
   dragging: boolean;
@@ -33,13 +130,29 @@ function Row({
   const [over, setOver] = useState(false);
   const close = useCallback(() => setAnchor(null), []);
   const { track } = entry;
+  const row = useRef<HTMLLIElement>(null);
+  const [offset, setOffset] = useState(0);
+  // BitChord's threshold: most of the way across, not a flick.
+  const swipe = useSwipe({
+    left: () => removeAt(at),
+    move: (dx) => setOffset(Math.min(0, dx)),
+    commitAt: () => (row.current?.offsetWidth ?? 0) * 0.45,
+  });
+  const shift = offset ? { transform: `translateX(${offset}px)` } : undefined;
 
   return (
     <li
-      className="group/row relative grid h-[55px] grid-cols-[40px_minmax(0,1fr)_40px] items-center gap-x-3 rounded-row px-2.5 [contain:layout_style] [content-visibility:auto] [contain-intrinsic-size:auto_55px] hover:bg-quinary data-dragging:opacity-40 data-over:before:absolute data-over:before:inset-x-2.5 data-over:before:-top-px data-over:before:border-t-2 data-over:before:border-t-key"
-      data-over={over || undefined}
+      ref={row}
+      data-queue-at={at}
+      className={`group/row relative grid h-[55px] items-center rounded-row px-2.5 [contain:layout_style] [content-visibility:auto] [contain-intrinsic-size:auto_55px] hover:bg-quinary data-dragging:opacity-40 data-lifted:z-1 data-lifted:bg-page data-lifted:shadow-[0_6px_18px_#0005] [[data-full-screen]_&]:data-lifted:bg-[#2c2c2e] data-over:before:absolute data-over:before:inset-x-2.5 data-over:before:-top-px data-over:before:border-t-2 data-over:before:border-t-key data-[over=below]:before:top-auto data-[over=below]:before:-bottom-px ${
+        touch ? 'grid-cols-[40px_minmax(0,1fr)_44px_44px] touch-pan-y gap-x-2' : 'grid-cols-[40px_minmax(0,1fr)_40px] gap-x-3'
+      }`}
+      style={lift === null ? undefined : { transform: `translateY(${lift}px)` }}
+      data-over={drop ?? (over || undefined)}
       data-dragging={dragging || undefined}
-      draggable
+      data-lifted={lift !== null || undefined}
+      draggable={!touch}
+      {...swipe}
       onDragStart={(e) => {
         e.dataTransfer.effectAllowed = 'move';
         onDragStart(at);
@@ -56,25 +169,38 @@ function Row({
       }}
       onDoubleClick={() => jumpTo(at)}
     >
-      <div className="relative size-10">
+      {offset < 0 && (
+        <div aria-hidden="true" data-queue-remove className="absolute inset-y-0 right-0 grid place-items-center overflow-hidden bg-[#e35b67] text-white" style={{ width: -offset }}>
+          <Trash2 size={18} />
+        </div>
+      )}
+      <div className="relative size-10" style={shift}>
         <Artwork src={track.thumbnail} displayWidth={40} radius="var(--radius-artwork-small)" />
-        {/* The Γ£ò over the artwork's top-left, on hover. */}
-        <button
-          className="absolute -top-1.5 -left-1.5 hidden size-[22px] place-items-center rounded-full bg-thick-material text-primary shadow-[0_1px_3px_#0004] [backdrop-filter:blur(10px)] group-hover/row:grid"
-          aria-label={`Remove ${track.title}`}
-          onClick={() => removeAt(at)}
-        >
-          <X size={12} strokeWidth={3} />
-        </button>
+        {/* The ✕ over the artwork's top-left, on hover; touch screens swipe instead. */}
+        {!touch && (
+          <button
+            className="absolute -top-1.5 -left-1.5 hidden size-[22px] place-items-center rounded-full bg-thick-material text-primary shadow-[0_1px_3px_#0004] [backdrop-filter:blur(10px)] group-hover/row:grid"
+            aria-label={`Remove ${track.title}`}
+            onClick={() => removeAt(at)}
+          >
+            <X size={12} strokeWidth={3} />
+          </button>
+        )}
       </div>
-      <button className="flex min-w-0 flex-col text-start" onClick={() => jumpTo(at)} aria-label={`Play ${track.title}`}>
+      <button className={`flex min-w-0 flex-col text-start ${touch ? 'justify-center self-stretch' : ''}`} style={shift} onClick={() => jumpTo(at)} aria-label={`Play ${track.title}`}>
         <span className="truncate type-body text-primary">{track.title}</span>
         <span className="truncate type-body text-secondary">{track.artists.map((a) => a.name).join(', ')}</span>
       </button>
-      <div className="relative grid items-center justify-items-end">
-        <span className="type-body tabular-nums text-secondary group-hover/row:invisible group-has-[[data-open]]/row:invisible">{formatDuration(track.durationSec)}</span>
+      <div className="relative grid items-center justify-items-end" style={shift}>
+        {!touch && (
+          <span className="type-body tabular-nums text-secondary group-hover/row:invisible group-has-[[data-open]]/row:invisible">{formatDuration(track.durationSec)}</span>
+        )}
         <button
-          className="absolute inset-y-0 right-0 my-auto hidden size-7 place-items-center rounded-full text-key group-hover/row:grid data-open:grid"
+          className={
+            touch
+              ? 'grid size-11 place-items-center rounded-full text-secondary data-open:text-key'
+              : 'absolute inset-y-0 right-0 my-auto hidden size-7 place-items-center rounded-full text-key group-hover/row:grid data-open:grid'
+          }
           aria-label={`More options for ${track.title}`}
           aria-haspopup="menu"
           data-open={anchor !== null || undefined}
@@ -83,6 +209,21 @@ function Row({
           <MoreHorizontal size={16} />
         </button>
       </div>
+      {touch && (
+        // A finger-only affordance; screen readers reorder with ⋯ → Play Next.
+        <button
+          type="button"
+          tabIndex={-1}
+          aria-hidden="true"
+          data-queue-handle
+          className="grid size-11 touch-none place-items-center text-secondary select-none"
+          style={shift}
+          onPointerDown={(e) => onGrab(e, at)}
+          onContextMenu={(e) => e.preventDefault()}
+        >
+          <ReorderIcon size={18} />
+        </button>
+      )}
       {anchor && (
         <Menu anchor={anchor} onClose={close} label={track.title}>
           <MenuItem onSelect={() => (close(), jumpTo(at))}>Play Now</MenuItem>
@@ -262,6 +403,7 @@ function PillScrollArea({ children }: { children: ReactNode }) {
       <div
         ref={scrollerRef}
         data-fs-queue-scroll
+        data-queue-scroller
         className="h-full overflow-y-auto overscroll-contain px-2.5 pb-[120px] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
       >
         <div ref={contentRef}>{children}</div>
@@ -293,7 +435,7 @@ function PillScrollArea({ children }: { children: ReactNode }) {
 function QueueScrollContainer({ sidePanel, children }: { sidePanel: boolean; children: ReactNode }) {
   if (sidePanel) {
     return (
-      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2.5 pb-[120px] [scrollbar-width:thin]">
+      <div data-queue-scroller className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2.5 pb-[120px] [scrollbar-width:thin]">
         {children}
       </div>
     );
@@ -319,6 +461,8 @@ export function UpNext({ sidePanel = false }: { sidePanel?: boolean }) {
   const automixWarning = useTurnOnAutomix();
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const [dragFrom, setDragFrom] = useState<number | null>(null);
+  const touch = useMediaQuery('(pointer: coarse)');
+  const { drag, grab } = useHandleDrag(move);
   const close = useCallback(() => setAnchor(null), []);
 
   const tiers = queue.map((e) => e.tier);
@@ -335,6 +479,10 @@ export function UpNext({ sidePanel = false }: { sidePanel?: boolean }) {
         key={entry.entryId}
         entry={entry}
         at={at}
+        touch={touch}
+        drop={drag && drag.over === at && drag.from !== at ? (drag.from < at ? 'below' : 'above') : null}
+        lift={drag?.from === at ? drag.dy : null}
+        onGrab={grab}
         dragging={dragFrom === at}
         onDragStart={setDragFrom}
         onDropAt={(to) => {
@@ -346,7 +494,7 @@ export function UpNext({ sidePanel = false }: { sidePanel?: boolean }) {
 
   return (
     <>
-      <div className={`flex items-center gap-2 px-5 pb-3 ${sidePanel && hasWindowControls ? 'pt-[52px]' : 'pt-[23px]'}`}>
+      <div className={`flex items-center gap-2 pointer-coarse:gap-3 px-5 pb-3 ${sidePanel && hasWindowControls ? 'pt-[52px]' : 'pt-[23px]'}`}>
         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
           <h3 className="type-title-2-emphasized">Up Next</h3>
           {playingFrom && <p className="truncate type-callout text-secondary">Playing from {playingFrom}</p>}
@@ -406,7 +554,7 @@ export function UpNext({ sidePanel = false }: { sidePanel?: boolean }) {
               <h4 className="mx-2.5 mt-[18px] mb-0.5 flex items-center gap-1.5 type-callout-emphasized">
                 <InfinityIcon size={14} strokeWidth={2.4} /> AutoPlay
               </h4>
-              <p className="mx-2.5 mb-2 type-callout text-secondary">Similar music, from YouTube MusicΓÇÖs radio.</p>
+              <p className="mx-2.5 mb-2 type-callout text-secondary">Similar music, from YouTube Music’s radio.</p>
               <ol className={list}>{rows(afterAutoplay)}</ol>
             </>
           )}

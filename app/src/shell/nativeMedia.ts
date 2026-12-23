@@ -20,11 +20,12 @@ export interface NativeMediaState {
   playing: boolean;
   positionSec: number;
   durationSec: number;
+  rate: number;
 }
 
 export type NativeMediaAction = 'play' | 'pause' | 'next' | 'previous' | 'seekto';
 
-let last: { key: string; playing: boolean; positionSec: number; at: number } | null = null;
+let last: { key: string; playing: boolean; rate: number; positionSec: number; at: number } | null = null;
 let permissionAsked = false;
 let listening = false;
 
@@ -47,12 +48,14 @@ export function reportNativeMedia(state: NativeMediaState | null) {
   }
   const now = Date.now();
   const key = `${state.videoId}|${state.title}|${state.artworkUrl ?? ''}`;
-  if (last && last.key === key && last.playing === state.playing) {
-    // Same song, same play state: only resend when the playhead jumped (a seek).
-    const expected = last.positionSec + (last.playing ? (now - last.at) / 1000 : 0);
+  // Rounded: Automix's sub-percent nudges aren't worth a notification update.
+  const rate = Math.round(state.rate * 100) / 100;
+  if (last && last.key === key && last.playing === state.playing && last.rate === rate) {
+    // Same song, state and speed: only resend when the playhead jumped (a seek).
+    const expected = last.positionSec + (last.playing ? ((now - last.at) / 1000) * rate : 0);
     if (Math.abs(state.positionSec - expected) < 1.5) return;
   }
-  last = { key, playing: state.playing, positionSec: state.positionSec, at: now };
+  last = { key, playing: state.playing, rate, positionSec: state.positionSec, at: now };
   send('update', {
     title: state.title,
     artist: state.artist,
@@ -60,6 +63,7 @@ export function reportNativeMedia(state: NativeMediaState | null) {
     playing: state.playing,
     positionSec: state.positionSec,
     durationSec: state.durationSec,
+    rate,
   });
 }
 

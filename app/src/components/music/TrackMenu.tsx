@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
-import { AlertCircle, ChevronLeft, ChevronRight, Minus, MoreHorizontal, Plus } from 'lucide-react';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { AlertCircle, ChevronLeft, ChevronRight, Gauge, Minus, MoreHorizontal, Plus } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
 import { useNavigate } from 'react-router';
 import {
   AddToPlaylistIcon,
@@ -47,6 +47,7 @@ import {
   useSetLiked,
   useSignedIn,
 } from '@/data/music/queries';
+import { useConnect } from '@/connect/session';
 import type { Track } from '@/data/music/types';
 import { ensureAddonsLoaded, useAddons } from '@/addons/store';
 import { useUpgrades } from '@/addons/upgrade';
@@ -88,7 +89,9 @@ import { PillLoader } from '@/components/PillLoader';
 import { describeStream } from '@/shell/NerdStats';
 import { albumPageFor, artistPageFor } from '@/shell/nowPlayingLinks';
 import { openSongInfo } from '@/shell/SongInfoDialog';
-import { convertVersion, revertToOriginal, upgradeQuality, usePlayer } from '@/state/player';
+import { convertVersion, revertToOriginal, SPEED_MAX, SPEED_MIN, SPEED_STEP, upgradeQuality, usePlayer } from '@/state/player';
+import { useKaraoke } from '@/playback/karaoke/store';
+import { rangeLook } from '@/shell/VolumeControl';
 import { copyText, toast } from '@/state/toast';
 import { useUi } from '@/state/ui';
 
@@ -246,6 +249,82 @@ function SleepTimerChoices({ onBack, onDone }: { onBack: () => void; onDone: () 
           Turn off timer
         </MenuItem>
       )}
+    </>
+  );
+}
+
+/** speedHold(), following the stores it reads. */
+function useSpeedHold() {
+  const onPhone = useConnect((s) => s.remote !== null);
+  const inParty = useParty((s) => !!s.code);
+  const karaoke = useKaraoke((s) => s.on);
+  const bitPerfect = usePlayer((s) => !!s.exclusiveState?.active);
+  return onPhone ? 'Dechord Connect' : inParty ? 'Listen Together' : karaoke ? 'Karaoke' : bitPerfect ? 'Bit-Perfect' : null;
+}
+
+const SPEED_PRESETS = [0.75, 1, 1.25, 1.5, 2];
+
+/** Playback speed, pitch kept: a slider in 0.05 steps and the common speeds (1× resets). */
+function SpeedChoices({ onBack }: { onBack: () => void }) {
+  const speed = usePlayer((s) => s.speed);
+  const automix = usePlayer((s) => s.automix);
+  const held = useSpeedHold();
+  const { setSpeed } = usePlayer.getState();
+  const fill = `${((speed - SPEED_MIN) / (SPEED_MAX - SPEED_MIN)) * 100}%`;
+  const step = (by: number) => setSpeed(speed + by);
+
+  return (
+    <>
+      <MenuItem icon={<ChevronLeft size={14} />} onSelect={onBack}>
+        Back
+      </MenuItem>
+      <MenuSeparator />
+      <div className="px-2.5 pt-1 pb-2">
+        <div className="type-[700_15px/19px] text-primary">Playback speed</div>
+        <p className="mt-0.5 type-caption-1 text-secondary">
+          {held ? `Stays at 1× during ${held}` : automix && speed !== 1 ? 'AutoMix waits until it’s back at 1×' : 'Pitch stays the same'}
+        </p>
+        <div className="mt-3 rounded-[14px] bg-quinary px-2.5 py-3 text-center">
+          <div className="type-[600_21px/26px] tabular-nums text-primary">{speed}×</div>
+          <div className="mt-2.5 flex items-center gap-1.5">
+            <button
+              type="button"
+              className="grid size-7 flex-none place-items-center rounded-full text-primary/85 transition-colors hover:bg-quaternary disabled:opacity-25 pointer-coarse:size-11"
+              aria-label="Slower"
+              disabled={speed <= SPEED_MIN}
+              onClick={() => step(-SPEED_STEP)}
+            >
+              <Minus size={14} strokeWidth={2.2} />
+            </button>
+            <input
+              type="range"
+              min={SPEED_MIN}
+              max={SPEED_MAX}
+              step={SPEED_STEP}
+              value={speed}
+              aria-label="Playback speed"
+              aria-valuetext={`${speed}×`}
+              onChange={(e) => setSpeed(Number(e.target.value))}
+              className={`h-7 min-w-0 flex-1 cursor-pointer appearance-none bg-transparent ${rangeLook}`}
+              style={{ '--fill': fill } as CSSProperties}
+            />
+            <button
+              type="button"
+              className="grid size-7 flex-none place-items-center rounded-full text-primary/85 transition-colors hover:bg-quaternary disabled:opacity-25 pointer-coarse:size-11"
+              aria-label="Faster"
+              disabled={speed >= SPEED_MAX}
+              onClick={() => step(SPEED_STEP)}
+            >
+              <Plus size={14} strokeWidth={2.2} />
+            </button>
+          </div>
+        </div>
+      </div>
+      {SPEED_PRESETS.map((preset) => (
+        <MenuItem key={preset} checked={speed === preset} onSelect={() => setSpeed(preset)}>
+          {preset === 1 ? 'Normal' : `${preset}×`}
+        </MenuItem>
+      ))}
     </>
   );
 }
@@ -620,7 +699,9 @@ function TrackMenuItems({
   source?: QueueSource | null;
   onClose: () => void;
 }) {
-  const [view, setView] = useState<'main' | 'playlists' | 'sleep-timer' | 'lyrics-offset'>('main');
+  const [view, setView] = useState<'main' | 'playlists' | 'sleep-timer' | 'lyrics-offset' | 'speed'>('main');
+  const speed = usePlayer((s) => s.speed);
+  const speedHeld = useSpeedHold();
   const signedIn = useSignedIn();
   const automix = usePlayer((s) => s.automix);
   const lyricsOffsetMs = useLyricsSettings((s) => s.offsetMs);
@@ -638,6 +719,9 @@ function TrackMenuItems({
   }
   if (view === 'lyrics-offset') {
     return <LyricsOffsetChoices onBack={() => setView('main')} />;
+  }
+  if (view === 'speed') {
+    return <SpeedChoices onBack={() => setView('main')} />;
   }
 
   const { playNext, addToQueue, startRadio } = usePlayer.getState();
@@ -770,6 +854,14 @@ function TrackMenuItems({
             onSelect={() => setView('lyrics-offset')}
           >
             Lyrics offset
+          </MenuItem>
+          <MenuItem
+            icon={<Gauge size={17} />}
+            description={speedHeld ? `1× during ${speedHeld}` : speed !== 1 ? `${speed}×` : null}
+            trailing={<ChevronRight size={14} />}
+            onSelect={() => setView('speed')}
+          >
+            Playback speed
           </MenuItem>
           <MenuItem
             icon={<SleepTimerIcon size={17} />}

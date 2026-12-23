@@ -143,3 +143,56 @@ describe('UpNext fullscreen pill scrollbar', () => {
     expect(host.querySelector('[data-fs-scrollbar-track]')).toBeNull();
   });
 });
+
+describe('UpNext on a touch screen', () => {
+  const touchPointer = (type: string, target: EventTarget, init: Record<string, unknown>) =>
+    act(() => {
+      target.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerId: 7, pointerType: 'touch', isPrimary: true, button: 0, ...init }));
+    });
+  const rowOf = (at: number) => host.querySelector<HTMLElement>(`[data-queue-at="${at}"]`)!;
+  const titles = () => usePlayer.getState().queue.map((e) => e.track.title);
+
+  beforeEach(() => {
+    vi.spyOn(window, 'matchMedia').mockImplementation(
+      (query: string) => ({ matches: query === '(pointer: coarse)', addEventListener() {}, removeEventListener() {} }) as unknown as MediaQueryList,
+    );
+    act(() => root.render(withQuery(<UpNext />)));
+  });
+
+  it('shows ⋯ and a handle instead of hover controls', () => {
+    expect(rowOf(1).getAttribute('draggable')).toBe('false');
+    expect(rowOf(1).querySelector('[data-queue-handle]')).not.toBeNull();
+    expect(host.querySelector('[aria-label="Remove Track 1"]')).toBeNull();
+    expect(rowOf(1).querySelector('[aria-label="More options for Track 1"]')!.className).toContain('size-11');
+  });
+
+  it('removes a row swiped most of the way left, not a shorter swipe', () => {
+    for (const at of [2, 3]) Object.defineProperty(rowOf(at), 'offsetWidth', { value: 400, configurable: true });
+    const swipe = (at: number, dx: number) => {
+      touchPointer('pointerdown', rowOf(at), { clientX: 300, clientY: 10 });
+      touchPointer('pointermove', window, { clientX: 300 + dx / 2, clientY: 10 });
+      touchPointer('pointermove', window, { clientX: 300 + dx, clientY: 10 });
+      touchPointer('pointerup', window, { clientX: 300 + dx, clientY: 10 });
+    };
+    swipe(2, -120);
+    expect(titles()).toContain('Track 2');
+    swipe(3, -200);
+    expect(titles()).not.toContain('Track 3');
+  });
+
+  it('moves a row dragged by its handle', () => {
+    const scroller = host.querySelector<HTMLElement>('[data-queue-scroller]')!;
+    vi.spyOn(scroller, 'getBoundingClientRect').mockReturnValue({ top: 0, bottom: 2000 } as DOMRect);
+    for (const row of scroller.querySelectorAll<HTMLElement>('[data-queue-at]')) {
+      const top = 100 + (Number(row.dataset.queueAt) - 1) * 55;
+      vi.spyOn(row, 'getBoundingClientRect').mockReturnValue({ top, bottom: top + 55 } as DOMRect);
+    }
+    touchPointer('pointerdown', rowOf(1).querySelector('[data-queue-handle]')!, { clientX: 390, clientY: 120 });
+    touchPointer('pointermove', window, { clientX: 390, clientY: 100 + 3 * 55 + 20 }); // over the 4th upcoming row
+    expect(rowOf(4).getAttribute('data-over')).toBe('below');
+    expect(rowOf(1).hasAttribute('data-lifted')).toBe(true);
+    touchPointer('pointerup', window, { clientX: 390, clientY: 100 + 3 * 55 + 20 });
+    expect(titles().slice(1, 5)).toEqual(['Track 2', 'Track 3', 'Track 4', 'Track 1']);
+    expect(host.querySelector('[data-lifted]')).toBeNull();
+  });
+});

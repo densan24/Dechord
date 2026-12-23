@@ -14,6 +14,9 @@ const playerMocks = {
   }),
   next: vi.fn(),
   previous: vi.fn(),
+  seek: vi.fn(),
+  toggleShuffle: vi.fn(),
+  cycleRepeat: vi.fn(),
 };
 
 const uiMocks = {
@@ -39,6 +42,7 @@ vi.mock('@/state/player', () => ({
   usePlayer: {
     getState: () => playerMocks,
   },
+  getPlayhead: () => ({ sec: 42, paused: false }),
 }));
 
 vi.mock('@/state/ui', () => ({
@@ -67,6 +71,9 @@ beforeEach(() => {
   playerMocks.setVolume.mockClear();
   playerMocks.next.mockClear();
   playerMocks.previous.mockClear();
+  playerMocks.seek.mockClear();
+  playerMocks.toggleShuffle.mockClear();
+  playerMocks.cycleRepeat.mockClear();
   uiMocks.fullScreen = false;
   uiMocks.sidePanel = null;
   uiMocks.fullScreenPanel = null;
@@ -139,5 +146,36 @@ describe('useKeyboardShortcuts', () => {
 
     press('ArrowLeft', { ctrlKey: true });
     expect(playerMocks.previous).toHaveBeenCalledTimes(1);
+  });
+
+  it('seeks 10 s with Left/Right, shuffles (S), repeats (R) and shows Up Next (Q)', () => {
+    press('ArrowRight');
+    expect(playerMocks.seek).toHaveBeenLastCalledWith(52);
+    press('ArrowLeft');
+    expect(playerMocks.seek).toHaveBeenLastCalledWith(32);
+    press('s');
+    press('R');
+    expect(playerMocks.toggleShuffle).toHaveBeenCalledTimes(1);
+    expect(playerMocks.cycleRepeat).toHaveBeenCalledTimes(1);
+    press('q');
+    expect(uiMocks.toggleSidePanel).toHaveBeenLastCalledWith('up-next');
+    uiMocks.fullScreen = true;
+    press('q');
+    expect(uiMocks.setFullScreenPanel).toHaveBeenLastCalledWith('queue');
+  });
+
+  it('leaves those keys to sliders, fields and the browser', () => {
+    const slider = document.createElement('div');
+    slider.setAttribute('role', 'slider');
+    const range = document.createElement('input');
+    range.type = 'range';
+    host.append(slider, range);
+    press('ArrowRight', {}, slider);
+    press('ArrowRight', {}, range);
+    press('s', {}, range);
+    press('r', { ctrlKey: true }); // reload
+    expect(playerMocks.seek).not.toHaveBeenCalled();
+    expect(playerMocks.toggleShuffle).not.toHaveBeenCalled();
+    expect(playerMocks.cycleRepeat).not.toHaveBeenCalled();
   });
 });

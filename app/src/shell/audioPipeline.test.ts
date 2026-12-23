@@ -136,6 +136,17 @@ describe('buildAudioPipeline', () => {
     expect(dsp.find((r) => r.label === 'Bit-exact')?.value).toBe('No — digital volume (72%)');
   });
 
+  it('says when the listener’s playback speed, not a mix, is changing the rate', () => {
+    const lossless = {
+      title: 'Matched Lossless',
+      stream: { codec: 'FLAC', itag: null, bitrateKbps: 1411, sampleRateHz: 48000, channels: 2, bitDepth: 16, mode: 'addon' as const, client: 'Qobuz' },
+      format: null,
+      loudnessDb: null,
+    };
+    const model = buildAudioPipeline(makeInput({ nowPlaying: lossless, runtime: { ...baseRuntime, playbackRate: 1.25 }, speed: 1.25 }));
+    expect(model.stages[3]!.rows.find((r) => r.label === 'Bit-exact')?.value).toBe('No — playing at 1.25×');
+  });
+
   it('labels local downloaded tracks as Local Storage in the pipeline source row', () => {
     const model = buildAudioPipeline(
       makeInput({

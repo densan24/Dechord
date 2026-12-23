@@ -4,7 +4,7 @@ import { createPortal } from 'react-dom';
 import { useUpgrades } from '@/addons/upgrade';
 import { config } from '@/config';
 import { desktop } from '@/desktop';
-import { getAudioPipelineRuntime, usePlayer } from '@/state/player';
+import { effectiveSpeed, getAudioPipelineRuntime, usePlayer } from '@/state/player';
 import { useUi } from '@/state/ui';
 import { buildAudioPipeline, calculateStageActivation, type PipelineStageId } from './audioPipeline';
 
@@ -224,6 +224,7 @@ function AudioPipelineModal() {
   const automix = usePlayer((s) => s.automix);
   const automixBars = usePlayer((s) => s.automixBars);
   const mixing = usePlayer((s) => s.mixing);
+  const speed = usePlayer(() => effectiveSpeed());
   const exclusiveActive = usePlayer((s) => Boolean(s.exclusiveState?.active));
   const upgrading = useUpgrades((s) => !!nowPlaying && s.upgrading.includes(nowPlaying.videoId));
 
@@ -265,11 +266,12 @@ function AudioPipelineModal() {
         automix,
         automixBars,
         mixing,
+        speed,
         outputDeviceLabel,
         platform: desktop?.platform ?? null,
         isDesktop: config.desktop,
       }),
-    [nowPlaying, upgrading, runtime, volume, muted, crossfadeSec, automix, automixBars, mixing, outputDeviceLabel],
+    [nowPlaying, upgrading, runtime, volume, muted, crossfadeSec, automix, automixBars, mixing, speed, outputDeviceLabel],
   );
 
   // Refs for measuring the 5 stage icon centers and driving canvas + label activation without React re-renders.

@@ -35,17 +35,23 @@ public class MainActivity extends BridgeActivity {
             Log.e("Dechord", "proxy failed to start: " + error);
         }
 
-        // Back on the first screen sends the app to the background instead of
-        // finishing the activity, which would destroy the WebView and stop the music.
+        // Back closes what the page has open first (shell/androidBack.ts: a menu,
+        // the lyrics, the player, the drawer), then moves through history. On the
+        // first screen it sends the app to the background instead of finishing the
+        // activity, which would destroy the WebView and stop the music.
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override
             public void handleOnBackPressed() {
                 WebView web = getBridge() == null ? null : getBridge().getWebView();
-                if (web != null && web.canGoBack()) {
-                    web.goBack();
-                } else {
+                if (web == null) {
                     moveTaskToBack(true);
+                    return;
                 }
+                web.evaluateJavascript("!!(window.__dechordBack && window.__dechordBack())", handled -> {
+                    if ("true".equals(handled)) return;
+                    if (web.canGoBack()) web.goBack();
+                    else moveTaskToBack(true);
+                });
             }
         });
     }

@@ -6,7 +6,7 @@ import { LiquidSwitch } from '@/components/LiquidSwitch';
 import { getBridge } from '@/extension/bridge';
 import { LYRIC_EXTENSION_ORIGINS as EXTENSION_ORIGINS } from '@/lyrics/http';
 import { useLyricsSettings } from '@/lyrics/settings';
-import { sourceById } from '@/lyrics/sources';
+import { sourceById, UNAVAILABLE_SOURCES } from '@/lyrics/sources';
 import { useUi } from '@/state/ui';
 
 const section = 'mx-1 mt-5 mb-1.5 type-subhead-emphasized uppercase tracking-[0.06em] text-secondary';
@@ -21,7 +21,7 @@ const moveButton =
  * put them in order, and prefer syllable timing.
  */
 export function LyricsSettings({ onClose }: { onClose: () => void }) {
-  const { order, disabled, setEnabled, move, reset } = useLyricsSettings();
+  const { order, disabled, setEnabled, move, reset, preview, setPreview } = useLyricsSettings();
   const [granted, setGranted] = useState<string[] | null>(null);
   const [closing, setClosing] = useState(false);
   const closingRef = useRef(false);
@@ -111,7 +111,7 @@ export function LyricsSettings({ onClose }: { onClose: () => void }) {
   return createPortal(
     <div
       ref={backdropRef}
-      className={`fixed inset-0 z-(--z-modal) grid place-items-center bg-scrim pt-12${closing ? ' pointer-events-none' : ''}`}
+      className={`fixed inset-0 z-(--z-modal) grid place-items-center bg-scrim pt-12 ${closing ? 'pointer-events-none' : ''}`}
       onPointerDown={(e) => e.target === e.currentTarget && requestClose()}
     >
       <div
@@ -139,13 +139,14 @@ export function LyricsSettings({ onClose }: { onClose: () => void }) {
             {order.map((id, index) => {
               const source = sourceById(id);
               if (!source) return null;
-              const on = !disabled.includes(id);
+              const unavailable = UNAVAILABLE_SOURCES[id];
+              const on = !unavailable && !disabled.includes(id);
               return (
                 <li key={id} className={`${row} [&+&]:border-t-[0.5px] [&+&]:border-t-divider`}>
                   <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-3">
                     <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-                      <span className="type-body-emphasized">{source.label}</span>
-                      <span className="truncate type-callout text-secondary">{source.detail}</span>
+                      <span className={`type-body-emphasized ${unavailable ? 'text-secondary' : ''}`}>{source.label}</span>
+                      <span className="truncate type-callout text-secondary">{unavailable ? `Unavailable: ${unavailable}` : source.detail}</span>
                     </span>
                   </label>
                   <div className="flex flex-none items-center gap-3">
@@ -169,15 +170,28 @@ export function LyricsSettings({ onClose }: { onClose: () => void }) {
                         <ArrowDown size={14} />
                       </button>
                     </span>
-                    <LiquidSwitch checked={on} onChange={(next) => setEnabled(id, next)} />
+                    <span className={unavailable ? 'flex opacity-40' : 'flex'}>
+                      <LiquidSwitch checked={on} disabled={Boolean(unavailable)} onChange={(next) => setEnabled(id, next)} label={`Use ${source.label}`} />
+                    </span>
                   </div>
                 </li>
               );
             })}
           </ol>
 
-          {/* The desktop app reaches every provider itself. */}
-          {!config.desktop && (
+          <h3 className={section}>Now Playing</h3>
+          <div className={group}>
+            <div className={row}>
+              <span className="flex min-w-0 flex-col gap-0.5">
+                <span className="type-body-emphasized">Lyric preview</span>
+                <span className="type-callout text-secondary">The line being sung, above the seek bar.</span>
+              </span>
+              <LiquidSwitch checked={preview} onChange={setPreview} label="Lyric preview" />
+            </div>
+          </div>
+
+          {/* The desktop and Android apps reach every provider themselves. */}
+          {!config.desktop && !config.native && (
             <>
               <h3 className={section}>Extension access</h3>
               {granted === null ? (

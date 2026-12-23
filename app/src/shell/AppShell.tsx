@@ -10,12 +10,16 @@ import { PrefetchLink } from '@/components/PrefetchLink';
 import { config } from '@/config';
 import { useExtension } from '@/extension/useExtension';
 import { isMobileBrowser } from '@/lib/platform';
+import { PHONE_QUERY, useMediaQuery } from '@/lib/useMediaQuery';
+import { usePlayer } from '@/state/player';
 import { useUi } from '@/state/ui';
 import { startConfigSync } from '@/desktopConfigSync';
 import { useDesktopPlaybackSync } from '@/desktopPlaybackSync';
 import { useKeyboardShortcuts } from './useKeyboardShortcuts';
+import { useAndroidBack } from './androidBack';
 import { Banner, bannerButtonClass } from './Banner';
 import { bannerKind } from './bannerKind';
+import { MiniPlayer } from './MiniPlayer';
 import { MobileTopBar } from './MobileTopBar';
 import { PlayerBar } from './PlayerBar';
 import { SidePanel } from './SidePanel';
@@ -48,6 +52,7 @@ function FullScreenHost() {
 export function AppShell() {
   const navigate = useNavigate();
   useKeyboardShortcuts();
+  useAndroidBack();
   useDiscordPresence();
   // Listen Together: pick a party back up after a reload, and keep the player in step with it.
   useEffect(() => {
@@ -73,6 +78,14 @@ export function AppShell() {
   useEffect(() => { if (!fullScreen) setFullScreenMounted(false); }, [fullScreen]);
 
 
+  // One player below the page at a time: the pill, or on a phone the mini-player.
+  const phone = useMediaQuery(PHONE_QUERY);
+  // The phone app's only volume control is the system's (VolumeRow), so an app
+  // level or mute left over from before would have no way back.
+  useEffect(() => {
+    const player = usePlayer.getState();
+    if (config.native && phone && (player.muted || player.volume < 1)) player.setVolume(1);
+  }, [phone]);
   const scrollRef = useRef<HTMLElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
   useRouteMemoryAndScroll(scrollRef, contentRef);
@@ -166,7 +179,7 @@ export function AppShell() {
             id="scrollable-page"
             className="absolute inset-0 overflow-x-hidden overflow-y-auto overscroll-contain pl-(--web-navigation-width) will-change-[scroll-position] [contain:strict] [scrollbar-gutter:stable] data-tint:bg-(--page-tint) data-tint:transition-[background-color] data-tint:duration-300 data-tint:ease-in max-sm:pt-(--mobile-top-bar-height) max-sm:pl-0"
           >
-            <div ref={contentRef} className="min-h-full pb-[calc(var(--player-pill-height)+var(--player-bottom-offset)+40px)]">
+            <div ref={contentRef} className="min-h-full pb-[calc(var(--player-pill-height)+var(--player-bottom-offset)+40px)] max-sm:pb-[calc(var(--mini-player-height)+env(safe-area-inset-bottom,0px)+28px)]">
               <Outlet />
             </div>
           </main>
@@ -177,7 +190,7 @@ export function AppShell() {
           />
           <SidePanel />
         </div>
-        <PlayerBar />
+        {phone ? <MiniPlayer /> : <PlayerBar />}
       </div>
       {banner}
 <FullScreenHost />
