@@ -260,14 +260,19 @@ if (playing) {
   await pressAll('Quick Settings', pullDown);
   shell('cmd statusbar collapse');
 
-  await check('goes on playing behind another app', async () => {
-    await play(SONGS[1][1]);
-    shell('input keyevent KEYCODE_HOME');
-    // Long enough for the song before it to be gone.
-    await sleep(6000);
-    const before = await at();
-    await sleep(6000);
-    expect((await at()) > before + 4, 'it stopped');
+  await check('goes on playing behind another app, six songs out of six', async () => {
+    const heard = [];
+    // The last is the first of the two, which the presses below go on from.
+    for (const song of [2, 1, 2, 1, 2, 1]) {
+      shell(`am start -W -n ${APP}/.MainActivity`);
+      await sleep(1500);
+      await play(SONGS[song][1]);
+      shell('input keyevent KEYCODE_HOME');
+      heard.push(await listen(page, 20));
+    }
+    const facts = heard.map((h) => `${h.why ?? 'on'} at ${h.reached.toFixed(0)}s, ${h.silence}ms of silence`).join('; ');
+    expect(heard.every((h) => !h.why), facts);
+    return facts;
   });
   await pressAll('Quick Settings over another app', pullDown);
   shell('cmd statusbar collapse');
