@@ -75,6 +75,8 @@ Phase 3, 2026-10-15. Chromium 145 (Playwright's build) and Firefox 158, both wit
 
 ## Open
 
+**Whether the capped VISIONOS session is what stopped Danny's PC is not confirmed.** "When a stream stops" describes it from other projects' measurements and a local fake of the server. The Debug log (Settings › Debug log) of a PC where it happened would settle it: look for "asking YouTube for a new visitor" or a 403 about a minute in.
+
 **The web clients' streams still stop at ~60–70 s** (YTMUSIC over SABR, and YTMUSIC over direct URLs with `pot`).
 - Their responses keep reporting stream protection status 2, "attestation pending", even though the minted token is real: 90 bytes, against 21 for a cold-start token.
 - So our WebPO tokens aren't being accepted. Untested causes include the content binding (the player-request token is minted from the decoded visitor data), and whether YouTube now wants something beyond what Kira and googlevideo's example do. Kira itself (October 2025) no longer starts playback at all.

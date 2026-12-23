@@ -18,6 +18,7 @@ BitChord paths below are shortened: `player/` is `sharedUi/src/jvmSharedMain/kot
 |---|---|---|---|---|---|
 | Persistent mini-player while browsing | Apple Music; BitChord `components/MiniPlayer.kt` 353–528 | **Missing on phones.** `PlayerBar` is hidden below 484 px (`max-sm:hidden`); the desktop pill shows from 484 px up. | New phone mini-player: artwork, title, artist, previous, play/pause, next, progress line. Tap opens the full player. BitChord shows play/pause and next only; §13 asks for previous too. | None. | Done (phones). |
 | Swipe left/right to skip, swipe up to expand | BitChord `components/MiniPlayer.kt` ~215 (`miniPlayerGestures`) | Missing. | Same gestures, touch only. | None. | Done. |
+| Tabs and player as one floating bar that folds on scroll | BitChord `components/GlassNavBar.kt` | A hamburger drawer, whose Settings gear the mini-player covered (#16). | `shell/PhoneDock.tsx`: Home, New, Library and Search under the player. Scrolling down folds them into one row (current tab, player with play/pause, Search); scrolling up or tapping the tab unfolds. The sidebar's other pages are on `/library`, Settings is in the top bar. | Folded, skipping is by swipe, as BitChord's drops its skip button there too. | Done (2026-12-23). Measured in Chromium at 360 × 800; not yet on a phone. |
 
 ## Full-screen Now Playing
 

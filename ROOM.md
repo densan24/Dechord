@@ -305,3 +305,19 @@ Deliver:
 - A feature-parity report, exact commit/PR links, test results and known limitations.
 
 **Arena is the implementation owner. ChatGPT independently reviews the PR, architecture, test evidence and artifacts.** Preserve working code, avoid overlapping edits, and follow the existing review/merge protocol above. Do not claim completion until the actual feature and release artifacts have been built and verified.
+
+
+## 14. Status — 2026-12-23 (PR #17)
+
+What each open report found, and what still has to be seen on a real device. Details are in `LESSONS.md` under the same date.
+
+| Report | State | Still open |
+|---|---|---|
+| Windows: songs stop within about a minute (PR #14 comments) | Recovery at the same second, and capped sessions avoided. Tested against a fake server. | The cause is not confirmed on an affected PC. Needs ten songs past 70 seconds on Danny's PC, with the Debug log if one stops. |
+| #15: Quick Settings buttons do nothing | Cause found and fixed: the listener was never registered in a WebView. | Needs a press of each button on the OnePlus 7T, also with the screen locked and after a long pause. |
+| #15: Google sign-in on Android | Not built. Account settings now says plainly that the app uses no account. | Danny's decision. It changes §7 and needs a Google Cloud OAuth client and a fixed signing key: `docs/youtube-signin.md`, "In the Android app". |
+| #16: Settings covered, phone navigation | Tabs with the player in one floating bar, Settings in the top bar, every sidebar page on Library. Measured in Chromium at 360 × 800. | Needs a look on the OnePlus 7T, with gestures and with the three buttons. |
+
+**Signing.** The APK is signed with a debug key made afresh in each CI run, so Android refuses to install one build over another, and uninstalling first deletes the library kept on the phone. A fixed key would end that. The Windows installer is unsigned.
+
+Issues #15 and #16 stay open until Danny has checked them on the device.
