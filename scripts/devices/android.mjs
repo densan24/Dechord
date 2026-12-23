@@ -202,9 +202,9 @@ async function pressAll(where, show) {
   });
   await check(`${where}: previous starts the song over, and pressed again goes one back`, async () => {
     const was = await title();
-    await eventually(at, (t) => t > 6, 'the song should have been on a while', 20_000);
+    await eventually(at, (t) => t > 11, 'the song should have been on for the 10 seconds that takes', 25_000);
     press('previous');
-    await eventually(at, (t) => t < 5, 'the song should start over');
+    await eventually(at, (t) => t < 6, 'the song should start over');
     expect((await title()) === was, `it went to ${await title()}`);
     press('previous');
     await eventually(title, (t) => t !== was, 'the song before it should be on');
