@@ -289,6 +289,15 @@ if (playing) {
     await eventually(at, (t) => t > 3 && t < 60, 'the next song should be playing', 20_000);
     return `${(await title()).replace('Open player: ', '')}, 3s in after ${((Date.now() - ended) / 1000).toFixed(1)}s`;
   });
+  await check('screen off: that one is cut without warning, and picks up where it was', async () => {
+    const refusedBefore = youtube.refused;
+    const heard = await listen(page, 80);
+    const id = SONGS[3][0];
+    note(`Log of ${id}  screen off`, logOf(page, id).slice(0, 40).join('\n'), heard.why ? 'warning' : 'notice');
+    expect(!heard.why, `${heard.why} at ${heard.reached.toFixed(0)}s`);
+    expect(youtube.refused > refusedBefore, 'it was never cut, so this shows nothing');
+    return `${heard.silence}ms of silence`;
+  });
   await check('screen off: a headset’s button pauses, and plays after a minute and a half', async () => {
     shell('input keyevent KEYCODE_MEDIA_PAUSE');
     await isPaused();
