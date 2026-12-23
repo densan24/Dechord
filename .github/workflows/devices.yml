@@ -1,0 +1,141 @@
+name: Devices
+
+# The built apps, installed and used on real systems against the real YouTube:
+# the Windows installer on Windows, the APK in an Android emulator. Kept out of
+# the required checks, since YouTube may refuse a data centre's address.
+on:
+  pull_request:
+    paths:
+      - scripts/devices/**
+      - .github/workflows/devices.yml
+  workflow_dispatch:
+
+concurrency:
+  group: devices-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    name: Devices · Windows installer
+    runs-on: windows-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Build the installer
+        run: |
+          npx --yes node-gyp install
+          pnpm --filter @dechord/desktop build:app
+          cd desktop && CSC_IDENTITY_AUTO_DISCOVERY=false pnpm exec electron-builder --win --publish never
+
+      - name: Install it
+        shell: pwsh
+        run: |
+          $setup = Get-ChildItem desktop/release/*.exe | Select-Object -First 1
+          Start-Process $setup.FullName -ArgumentList '/S' -Wait
+          $exe = Get-ChildItem "$env:LOCALAPPDATA/Programs" -Recurse -Filter Dechord.exe | Select-Object -First 1
+          if (-not $exe) { throw 'The installer left no Dechord.exe' }
+          "DECHORD_EXE=$($exe.FullName)" >> $env:GITHUB_ENV
+          Write-Output "::notice title=Installed::$($exe.FullName) from $($setup.Name)"
+
+      - name: Play ten songs
+        shell: pwsh
+        run: |
+          Start-Process $env:DECHORD_EXE -ArgumentList '--remote-debugging-port=9333'
+          node scripts/devices/playback.mjs --port 9333 --songs 10 --seconds 80
+
+  apk:
+    name: Devices · build the APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @dechord/app build
+      - run: npm install --no-audit --no-fund && npx cap sync android
+        working-directory: android
+      - run: ./gradlew assembleDebug --no-daemon
+        working-directory: android/android
+      - uses: actions/upload-artifact@v4
+        with:
+          name: devices-apk
+          path: android/android/app/build/outputs/apk/debug/app-debug.apk
+          retention-days: 3
+
+  android:
+    name: Devices · Android ${{ matrix.version }}
+    needs: apk
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - version: '14'
+            image: system-images;android-34;google_apis;x86_64
+          - version: '16'
+            image: system-images;android-36;google_apis;x86_64
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v4
+        with:
+          name: devices-apk
+
+      - name: Start a phone of the OnePlus 7T's size
+        env:
+          IMAGE: ${{ matrix.image }}
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          yes | sdkmanager --licenses > /dev/null || true
+          sdkmanager --install emulator platform-tools "$IMAGE" > /dev/null
+          echo no | avdmanager create avd -n phone -k "$IMAGE" -d pixel_5
+          nohup emulator -avd phone -skin 1080x2400 -memory 4096 -cores 4 -no-window -no-snapshot -no-boot-anim -gpu swiftshader_indirect -netdelay none -netspeed full > emulator.log 2>&1 &
+          timeout 420 adb wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done'
+          adb shell wm density 480
+          adb shell settings put global window_animation_scale 0
+          adb shell settings put global transition_animation_scale 0
+          adb shell settings put global animator_duration_scale 0
+          sleep 20
+
+      - name: Use the app
+        run: node scripts/devices/android.mjs app-debug.apk device-shots
+
+      - name: Show the end of the logs
+        if: failure()
+        run: |
+          tail -n 5 emulator.log
+          adb logcat -d -t 400 | grep -iE 'dechord|chromium|AndroidRuntime' | tail -n 60 || true
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: device-shots-android-${{ matrix.version }}
+          path: device-shots
+          if-no-files-found: ignore
