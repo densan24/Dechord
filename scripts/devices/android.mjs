@@ -145,11 +145,35 @@ const play = (name) => page.run((song) => document.querySelector(`button[aria-la
 let playing = false;
 await check('the app starts as the Android app, and its proxy reaches YouTube', async () => {
   await page.until(() => window.dechordNative === true, [], 30_000, 'dechordNative');
-  const [status, start] = await page.run(async () => {
-    const response = await fetch('https://www.youtube.com/sw.js_data');
-    return [response.status, (await response.text()).slice(0, 4)];
-  });
+  const ask = () =>
+    page.run(async () => {
+      const response = await fetch('https://www.youtube.com/sw.js_data');
+      return [response.status, (await response.text()).slice(0, 4)];
+    });
+  // The page only learns that a request failed. The proxy itself says why, and a
+  // phone just started may not be on the network yet: only that is waited for.
+  const why = async () => {
+    const { port } = new URL(await page.run(async () => (await Capacitor.Plugins.DechordProxy.base()).base));
+    expect(Number(port) > 0, 'the proxy is not running');
+    adb('forward', 'tcp:9444', `tcp:${port}`);
+    const answer = await fetch(`http://localhost:9444/p/${Buffer.from('https://www.youtube.com/sw.js_data').toString('base64url')}`);
+    return `${answer.status} ${(await answer.text()).slice(0, 200)}`;
+  };
+  const since = Date.now();
+  const failures = [];
+  let answer = null;
+  while (!answer) {
+    answer = await ask().catch(() => null);
+    if (answer) break;
+    const reason = await why();
+    failures.push(`${((Date.now() - since) / 1000).toFixed(1)}s ${reason}`);
+    expect(/^200 |UnknownHost|ConnectException|SocketTimeout|NoRouteToHost/.test(reason), `the proxy answers ${reason}`);
+    expect(Date.now() - since < 60_000, `not reached in a minute: ${failures.join('; ')}`);
+    await sleep(2000);
+  }
+  const [status, start] = answer;
   expect(status === 200 && start === ")]}'", `YouTube answered ${status} ${start}`);
+  return failures.length ? `after ${failures.length} failed: ${failures.join('; ')}` : '';
 });
 await connect();
 await page.open('/library/songs');
