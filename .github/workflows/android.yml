@@ -64,6 +64,10 @@ jobs:
         run: npx cap sync android
         working-directory: android
 
+      - name: Test the shell's own code
+        run: ./gradlew :app:testDebugUnitTest --no-daemon
+        working-directory: android/android
+
       - name: Assemble the debug APK
         run: ./gradlew assembleDebug --no-daemon
         working-directory: android/android
