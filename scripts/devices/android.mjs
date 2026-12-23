@@ -417,6 +417,10 @@ await check('the keyboard leaves the search field in view', async () => {
   return `the page is ${Math.round(height)} of ${parts.height} high with the keyboard up`;
 });
 
+// Pages whose first call to the phone got no answer (askForProxy in app/src/shell/native.ts).
+const lost = page.lines.filter((l) => l.text.includes('did not answer')).map((l) => `${(l.at / 1000).toFixed(1)} ${l.text}`);
+note('Answers lost on the way to a page', lost.join('\n') || 'none');
+
 const failed = results.filter((r) => r.startsWith('FAIL')).length;
 note(`Android ${about.android}: ${results.length - failed} of ${results.length} checks passed`, results.join('\n'), failed ? 'error' : 'notice');
 page.close();

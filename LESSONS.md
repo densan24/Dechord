@@ -107,3 +107,12 @@ This is the durable technical learning log for Arena and ChatGPT. Record verifie
 - **Regression coverage:** the Devices workflow, on pull requests that touch it and by hand.
 - **Caveats:** `uiautomator dump` describes nothing while the card's clock runs: pause before reading the screen. YouTube refuses GitHub's addresses, so real songs need a person's own connection.
 - **Evidence:** PR #17.
+
+### 2026-12-23 — A reloaded page can lose the phone's first answer
+- **Area:** Android start (`app/src/shell/native.ts`).
+- **Symptom:** once, on the Android 16 emulator, a page loaded afresh stayed empty for a minute.
+- **Likely cause, from reading the source:** nothing is drawn until the proxy's address is known, and that call had no time limit. Capacitor 7 hands a page's first call to its worker before it stores which page to answer (`MessageHandler.java`), so a quick answer can go to the page before it. The app never reloads itself, so a normal start isn't affected.
+- **Fix / decision:** ask again after a second, and draw the app without a proxy after fifteen. Nothing that holds up the first drawing may wait without a limit.
+- **Regression coverage:** `native.test.ts` (a lost first answer; a phone that never answers).
+- **Caveats:** the Devices workflow reports "Answers lost on the way to a page"; the cause is confirmed only if one shows up there.
+- **Evidence:** PR #17, Devices run 51427792674.
