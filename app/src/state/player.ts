@@ -29,6 +29,7 @@ import { getExclusiveFallbackReason } from '@/playback/exclusiveTransport';
 import { toast } from '@/state/toast';
 import { equalPowerCrossfade } from '@/playback/equalPowerFade';
 import { hasLocalDownload } from '@/playback/downloadedStore';
+import { routeOutput } from '@/playback/outputDevice';
 import { useKaraoke } from '@/playback/karaoke/store';
 import { trackLog } from '@/playback/trackLog';
 import { onNativeMediaAction, reportNativeMedia, type NativeMediaAction } from '@/shell/nativeMedia';
@@ -429,6 +430,8 @@ function getDecks(): Promise<Deck[]> {
     applyVolumes();
     applySpeed();
     bindExclusiveEvents();
+    // Before the first note, but a device that takes its time doesn't hold up the music.
+    await Promise.race([routeOutput(decks.map((deck) => deck.audio)), new Promise((resolve) => setTimeout(resolve, 1000))]);
     // For browser-driven tests: the elements aren't in the DOM.
     if (import.meta.env.DEV) Object.defineProperty(window, '__bcAudio', { get: getAudio, configurable: true });
     return decks;
@@ -603,6 +606,7 @@ function ensureAutomix(): Promise<AutomixGraph | null> {
       (snap) => usePlayer.setState({ automixState: snap }),
     );
     graph = built;
+    void routeOutput([built.ctx]);
     applyVolumes();
     if (import.meta.env.DEV) Object.assign(window, { __bcAutomix: built, __bcAnalyzer: analyzer });
     return built;
