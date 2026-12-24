@@ -530,7 +530,7 @@ describe('useDesktopPlaybackSync', () => {
       for (const listener of trayActionListeners) listener('toggleLike');
     });
 
-    expect(setTrackLikedSpy).toHaveBeenCalledWith('v-like-1', true);
+    expect(setTrackLikedSpy).toHaveBeenCalledWith('v-like-1', true, expect.objectContaining({ title: 'Track Like' }));
     expect(trayUpdates.at(-1)).toMatchObject({ canRate: true, liked: true });
 
     await act(async () => {
@@ -541,7 +541,7 @@ describe('useDesktopPlaybackSync', () => {
     });
 
     expect(fetchPlaylistOptionsSpy).toHaveBeenCalledWith('v-like-1');
-    expect(addToPlaylistSpy).toHaveBeenCalledWith('PL1', 'v-like-1');
+    expect(addToPlaylistSpy).toHaveBeenCalledWith('PL1', 'v-like-1', [expect.objectContaining({ title: 'Track Like' })]);
     expect(trayRpcResults).toContainEqual({
       id: 10,
       ok: true,

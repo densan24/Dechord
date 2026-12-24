@@ -88,6 +88,7 @@ import { useVersionSwitch, versionsOf } from '@/playback/versionSwitch';
 import { PillLoader } from '@/components/PillLoader';
 import { describeStream } from '@/shell/NerdStats';
 import { albumPageFor, artistPageFor } from '@/shell/nowPlayingLinks';
+import { openNewPlaylist } from '@/shell/PlaylistDialog';
 import { openSongInfo } from '@/shell/SongInfoDialog';
 import { convertVersion, revertToOriginal, SPEED_MAX, SPEED_MIN, SPEED_STEP, upgradeQuality, usePlayer } from '@/state/player';
 import { useKaraoke } from '@/playback/karaoke/store';
@@ -103,18 +104,18 @@ const isAddonKey = (videoId: string) => videoId.startsWith('src:');
 const shareUrl = (videoId: string) => `https://www.youtube.com/watch?v=${videoId}`;
 
 export function PlaylistChoices({
-  videoId,
+  tracks,
   onDone,
   onBack,
 }: {
-  videoId: string | string[];
+  tracks: Track[];
   onDone: () => void;
   onBack: () => void;
 }) {
-  const firstId = Array.isArray(videoId) ? (videoId[0] ?? '') : videoId;
+  const firstId = tracks[0]?.videoId ?? '';
   const options = usePlaylistOptions(firstId, Boolean(firstId));
   const add = useAddToPlaylist();
-  const count = Array.isArray(videoId) ? videoId.length : 1;
+  const count = tracks.length;
   return (
     <>
       <MenuItem icon={<ChevronLeft size={14} />} onSelect={onBack}>
@@ -122,6 +123,15 @@ export function PlaylistChoices({
       </MenuItem>
       <MenuSeparator />
       <MenuHeader>Add to Playlist</MenuHeader>
+      <MenuItem
+        icon={<Plus size={16} />}
+        onSelect={() => {
+          onDone();
+          openNewPlaylist(tracks);
+        }}
+      >
+        New Playlist…
+      </MenuItem>
       {options.isPending && (
         <MenuItem disabled onSelect={() => {}}>
           Loading…
@@ -132,17 +142,12 @@ export function PlaylistChoices({
           Couldn’t load your playlists
         </MenuItem>
       )}
-      {options.data?.length === 0 && (
-        <MenuItem disabled onSelect={() => {}}>
-          No playlists yet
-        </MenuItem>
-      )}
       {options.data?.map((option) => (
         <MenuItem
           key={option.playlistId}
           onSelect={() => {
             add.mutate(
-              { playlistId: option.playlistId, videoId },
+              { playlistId: option.playlistId, tracks },
               {
                 onSuccess: () =>
                   toast(count > 1 ? `Added ${count} songs to ${option.title}` : `Added to ${option.title}`),
@@ -466,7 +471,7 @@ function QuickActionsGroup({ track, signedIn, nowPlaying }: { track: Track; sign
           disabled={status.isPending || setLiked.isPending}
           onSelect={() =>
             setLiked.mutate(
-              { videoId: track.videoId, liked: !liked },
+              { videoId: track.videoId, liked: !liked, track },
               { onError: () => toast('Couldn’t update your likes') },
             )
           }
@@ -480,7 +485,7 @@ function QuickActionsGroup({ track, signedIn, nowPlaying }: { track: Track; sign
           disabled={status.isPending || setDisliked.isPending}
           onSelect={() => {
             setDisliked.mutate(
-              { videoId: track.videoId, disliked: !disliked },
+              { videoId: track.videoId, disliked: !disliked, track },
               { onError: () => toast('Couldn’t update your rating') },
             );
             // The phone's rule: disliking the song that's playing moves on from it.
@@ -712,7 +717,7 @@ function TrackMenuItems({
   const removeFromHistory = useRemoveFromHistory();
 
   if (view === 'playlists') {
-    return <PlaylistChoices videoId={track.videoId} onDone={onClose} onBack={() => setView('main')} />;
+    return <PlaylistChoices tracks={[track]} onDone={onClose} onBack={() => setView('main')} />;
   }
   if (view === 'sleep-timer') {
     return <SleepTimerChoices onBack={() => setView('main')} onDone={onClose} />;

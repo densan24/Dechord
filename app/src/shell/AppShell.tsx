@@ -27,6 +27,7 @@ import { Sidebar } from './Sidebar';
 import { WindowControls } from './WindowControls';
 import { AudioPipelineDialog } from './AudioPipelineDialog';
 import { AutomixOverviewDialog } from './AutomixOverviewDialog';
+import { PlaylistDialog } from './PlaylistDialog';
 import { SongInfoDialog } from './SongInfoDialog';
 import { SoftwareUpdateHost } from './UpdateDialog';
 import { Toaster } from '@/components/Toaster';
@@ -197,6 +198,7 @@ export function AppShell() {
       <AudioPipelineDialog />
       <AutomixOverviewDialog />
       <SongInfoDialog />
+      <PlaylistDialog />
       {config.desktop && <SoftwareUpdateHost />}
       <Toaster />
     </div>

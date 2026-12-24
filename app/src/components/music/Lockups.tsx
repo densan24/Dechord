@@ -90,11 +90,12 @@ function LockupArtwork({ item, width, aspect }: { item: MusicItem; width: number
       <div className="pointer-events-none absolute inset-0 z-2 rounded-[inherit] bg-lockup-hover opacity-0 transition-opacity duration-100 ease-in group-focus-visible/art:opacity-100 group-hover/art:opacity-100">{isPlayable(item) && <PlayPlatter item={item} />}</div>
       {/* The track menu (report §14) for playable items: top-right, the
           platter's counterpart in the same glass, revealed with the scrim
-          and held visible while its menu is open. */}
+          and held visible while its menu is open. Always there for a finger,
+          which can't hover. */}
       {isPlayable(item) && (
         <TrackMenu
           track={toTrack(item)}
-          className="absolute top-2 right-2 z-3 grid size-7 place-items-center rounded-full bg-thin-material text-white opacity-0 transition-opacity duration-100 ease-in group-hover/art:opacity-100 group-hover/art:[backdrop-filter:saturate(180%)_blur(16px)] focus-visible:opacity-100 focus-visible:[backdrop-filter:saturate(180%)_blur(16px)] hover:bg-key-bg data-open:opacity-100 data-open:[backdrop-filter:saturate(180%)_blur(16px)]"
+          className="pointer-coarse:opacity-100 pointer-coarse:after:absolute pointer-coarse:after:-inset-2 absolute top-2 right-2 z-3 grid size-7 place-items-center rounded-full bg-thin-material text-white opacity-0 transition-opacity duration-100 ease-in group-hover/art:opacity-100 group-hover/art:[backdrop-filter:saturate(180%)_blur(16px)] focus-visible:opacity-100 focus-visible:[backdrop-filter:saturate(180%)_blur(16px)] hover:bg-key-bg data-open:opacity-100 data-open:[backdrop-filter:saturate(180%)_blur(16px)]"
         />
       )}
     </div>
@@ -204,11 +205,12 @@ export function TrackLockup({ item, onPlay }: { item: MusicItem; onPlay?: () => 
       </div>
       {/* The track row's ⋯ (report §14), at the card's end: revealed on hover
           or focus, and held visible while its menu is open. The space is
-          always reserved so the title doesn't jump when it appears. */}
+          always reserved so the title doesn't jump when it appears, and a
+          finger always sees it. */}
       {isPlayable(item) && (
         <TrackMenu
           track={toTrack(item)}
-          className="grid size-7 place-items-center rounded-full opacity-0 transition-[opacity,color] duration-100 ease-in [color:var(--artist-icon,var(--keyColor))] group-hover/track:opacity-100 focus-visible:opacity-100 hover:bg-quinary data-open:opacity-100"
+          className="pointer-coarse:opacity-100 pointer-coarse:relative pointer-coarse:after:absolute pointer-coarse:after:-inset-2 grid size-7 place-items-center rounded-full opacity-0 transition-[opacity,color] duration-100 ease-in [color:var(--artist-icon,var(--keyColor))] group-hover/track:opacity-100 focus-visible:opacity-100 hover:bg-quinary data-open:opacity-100"
         />
       )}
     </div>
