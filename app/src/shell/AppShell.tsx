@@ -19,14 +19,15 @@ import { useKeyboardShortcuts } from './useKeyboardShortcuts';
 import { useAndroidBack } from './androidBack';
 import { Banner, bannerButtonClass } from './Banner';
 import { bannerKind } from './bannerKind';
-import { MiniPlayer } from './MiniPlayer';
 import { MobileTopBar } from './MobileTopBar';
+import { PhoneDock } from './PhoneDock';
 import { PlayerBar } from './PlayerBar';
 import { SidePanel } from './SidePanel';
 import { Sidebar } from './Sidebar';
 import { WindowControls } from './WindowControls';
 import { AudioPipelineDialog } from './AudioPipelineDialog';
 import { AutomixOverviewDialog } from './AutomixOverviewDialog';
+import { PlaylistDialog } from './PlaylistDialog';
 import { SongInfoDialog } from './SongInfoDialog';
 import { SoftwareUpdateHost } from './UpdateDialog';
 import { Toaster } from '@/components/Toaster';
@@ -78,7 +79,7 @@ export function AppShell() {
   useEffect(() => { if (!fullScreen) setFullScreenMounted(false); }, [fullScreen]);
 
 
-  // One player below the page at a time: the pill, or on a phone the mini-player.
+  // One player below the page at a time: the pill, or on a phone the dock's.
   const phone = useMediaQuery(PHONE_QUERY);
   // The phone app's only volume control is the system's (VolumeRow), so an app
   // level or mute left over from before would have no way back.
@@ -179,7 +180,7 @@ export function AppShell() {
             id="scrollable-page"
             className="absolute inset-0 overflow-x-hidden overflow-y-auto overscroll-contain pl-(--web-navigation-width) will-change-[scroll-position] [contain:strict] [scrollbar-gutter:stable] data-tint:bg-(--page-tint) data-tint:transition-[background-color] data-tint:duration-300 data-tint:ease-in max-sm:pt-(--mobile-top-bar-height) max-sm:pl-0"
           >
-            <div ref={contentRef} className="min-h-full pb-[calc(var(--player-pill-height)+var(--player-bottom-offset)+40px)] max-sm:pb-[calc(var(--mini-player-height)+env(safe-area-inset-bottom,0px)+28px)]">
+            <div ref={contentRef} className="min-h-full pb-[calc(var(--player-pill-height)+var(--player-bottom-offset)+40px)] max-sm:pb-[calc(var(--phone-dock-height)+28px)]">
               <Outlet />
             </div>
           </main>
@@ -190,13 +191,14 @@ export function AppShell() {
           />
           <SidePanel />
         </div>
-        {phone ? <MiniPlayer /> : <PlayerBar />}
+        {phone ? <PhoneDock /> : <PlayerBar />}
       </div>
       {banner}
 <FullScreenHost />
       <AudioPipelineDialog />
       <AutomixOverviewDialog />
       <SongInfoDialog />
+      <PlaylistDialog />
       {config.desktop && <SoftwareUpdateHost />}
       <Toaster />
     </div>

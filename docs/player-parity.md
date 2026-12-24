@@ -18,6 +18,7 @@ BitChord paths below are shortened: `player/` is `sharedUi/src/jvmSharedMain/kot
 |---|---|---|---|---|---|
 | Persistent mini-player while browsing | Apple Music; BitChord `components/MiniPlayer.kt` 353–528 | **Missing on phones.** `PlayerBar` is hidden below 484 px (`max-sm:hidden`); the desktop pill shows from 484 px up. | New phone mini-player: artwork, title, artist, previous, play/pause, next, progress line. Tap opens the full player. BitChord shows play/pause and next only; §13 asks for previous too. | None. | Done (phones). |
 | Swipe left/right to skip, swipe up to expand | BitChord `components/MiniPlayer.kt` ~215 (`miniPlayerGestures`) | Missing. | Same gestures, touch only. | None. | Done. |
+| Tabs and player as one floating bar that folds on scroll | BitChord `components/GlassNavBar.kt` | A hamburger drawer, whose Settings gear the mini-player covered (#16). | `shell/PhoneDock.tsx`: Home, New, Library and Search under the player. Scrolling down folds them into one row (current tab, player with play/pause, Search); scrolling up or tapping the tab unfolds. The sidebar's other pages are on `/library`, Settings is in the top bar. | Folded, skipping is by swipe, as BitChord's drops its skip button there too. | Done (2026-12-23). Measured in Chromium at 360 × 800; not yet on a phone. |
 
 ## Full-screen Now Playing
 
@@ -39,7 +40,7 @@ BitChord paths below are shortened: `player/` is `sharedUi/src/jvmSharedMain/kot
 | Seek, previous/next, shuffle, repeat | All three | Exists. | Keep; larger targets. | None. | Kept; larger targets. |
 | Playback speed 0.5–2×, pitch kept | BitChord `settings/AppSettings.kt` 485; Anora `crates/state/src/settings.rs` 223, `crates/ui/src/views/settings.rs` 499–518 | Missing. | ⋯ menu, persisted; lock-screen progress uses the rate. | Forced to 1× in Listen Together, Karaoke and Bit-Perfect (their clocks assume 1×). AutoMix pauses while speed ≠ 1×. | Done. Also held at 1× while a Connect phone plays. |
 | Volume | BitChord `player/PlayerControls.kt` 740–783 (Android media volume) | Slider appears on hover only; on touch, tapping the speaker just mutes. | Phones: always-visible slider on the system media volume. Desktop: unchanged. | None. | Done; hidden only with lyrics/queue open on screens under 720 px tall. |
-| Output device selection | BitChord `player/AudioOutputSheet.kt`; Anora `views/settings.rs` 533 | Desktop Bit-Perfect mode lists DACs. | **Not in this change.** | Android routes WebView audio itself (no `setSinkId`); a desktop picker for normal playback is follow-up work. | Not done. |
+| Output device selection | BitChord `player/AudioOutputSheet.kt`; Anora `views/settings.rs` 533 | Desktop Bit-Perfect mode lists DACs. | Settings > Playback, "Play Through": the system's device or a connected one, kept over a restart. | Android routes WebView audio itself (no `setSinkId`), so the row is hidden there and Android's own output button is the way. | Built; tested in Chromium with fake devices, not yet with real hardware. |
 | Playlist add, like, share, radio, download, Song Info, sleep timer | All three | Exists (`TrackMenu`). | Keep. | None. | Kept. |
 | Skip silence, equalizer | BitChord, Anora | Missing. | Not in this change (not required by §13). | Needs audio processing Dechord doesn't have. | Not done. |
 
@@ -50,11 +51,11 @@ BitChord paths below are shortened: `player/` is `sharedUi/src/jvmSharedMain/kot
 | Line and word sync, karaoke, translation, romanisation | BitChord `player/PlayerLyrics.kt`, `player/KaraokeControl.kt` | Exists (am-lyrics, `KaraokeControl`). | Keep. Pronounce/Translate buttons appear on hover only → always shown on touch. | Translation is to English only (am-lyrics' endpoint). | Done: buttons shown on touch. |
 | Source picker, priority, enable/disable | BitChord `player/LyricsProviderSheet.kt`, `settings/AppSettings.kt` 779 | Exists. Picker and settings button appear on hover only. | Always shown on touch. | None. | Done: shown on touch. |
 | Timing offset | BitChord `player/LyricsOffsetSheet.kt` | Exists (±5 s in ⋯). | Keep. | None. | Kept. |
-| No-lyrics states, attribution | All three | Exists (picker label names the source). | Keep. | None. | Kept. |
+| No-lyrics states, attribution | All three | Exists (picker label names the source). | Keep. | None. | Kept; Unison and Better Lyrics are credited with links under the lyrics. |
 
 ### Provider status
 
-All 11 stay listed. Live availability of each host cannot be measured from the build environment (no network to them); parsing and the race are covered by `app/src/lyrics/*.test.ts`.
+All 11 stay listed. What each host answered and asks of an app: `docs/lyrics.md`, "What each provider asks". Parsing and the race are covered by `app/src/lyrics/*.test.ts`.
 
 | Provider | How it is reached | Timing | Status before → after |
 |---|---|---|---|
@@ -70,7 +71,7 @@ All 11 stay listed. Live availability of each host cannot be measured from the b
 | LRCLIB | Page (CORS `*`) | Line | Works → also retried natively in the APK |
 | Genius | No CORS: extension only | Plain | **Failed silently in the APK** → native |
 
-Attribution: each result is labelled with its provider; am-lyrics (MPL-2.0) renders unmodified.
+Attribution: each result is labelled with its provider, and credited with links where the provider asks for it (`app/src/lyrics/credit.ts`); am-lyrics (MPL-2.0) renders unmodified.
 
 ## Queue
 
@@ -84,7 +85,7 @@ Attribution: each result is labelled with its provider; am-lyrics (MPL-2.0) rend
 
 | Reference feature | Source | Dechord today | Plan | Blocker / limit | Now |
 |---|---|---|---|---|---|
-| Notification and lock-screen controls in sync | BitChord media session | Exists (MediaSession; `PlaybackService`: play, pause, next, previous, seek). | Keep; report speed. | None. | Done: progress follows the speed; Java not run on a device. |
+| Notification and lock-screen controls in sync | BitChord media session | Exists (MediaSession; `PlaybackService`: play, pause, next, previous, seek). | Keep; report speed. | None. | Done: progress follows the speed; run on Android 14 and 16 emulators, not on a phone. |
 | ←/→ seek 10 s, S shuffle, R repeat, Q queue | Anora `README.md` "Keys" | Space, F, /, Ctrl+F, M, L, ↑/↓, Ctrl+←/→, Esc. | Add the four. | Ignored while typing or on a slider. | Done. |
 
 ## Deliberately not adopted

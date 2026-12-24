@@ -103,7 +103,7 @@ function integrationStatus(status: ExtensionStatus, integration: Integration, au
   // Inside the Android app no extension can exist: YouTube plays through the
   // built-in proxy, and the extension-only bridges are browser work — never
   // "install the extension" to someone who already has the app.
-  if (config.native) return integration.capability === 'yt' ? integration.ready : 'Browser only';
+  if (config.native) return integration.capability === 'yt' ? 'Playback ready' : 'Browser only';
   if (status.state === 'checking') return 'Checking…';
   if (status.state === 'missing') return 'Needs the extension';
   if (!status.extension.info.capabilities.includes(integration.capability)) return 'Not available in this version yet';

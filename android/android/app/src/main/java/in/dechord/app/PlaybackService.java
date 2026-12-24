@@ -40,6 +40,14 @@ public class PlaybackService extends Service {
     private static final String CHANNEL_ID = "dechord_playback";
     private static final int NOTIFICATION_ID = 4107;
 
+    /**
+     * How long a pause keeps the service in the foreground. Leaving it at once
+     * let Android freeze the app a moment after the screen went off, and Play on
+     * the lock screen then had nobody to reach. Ten minutes is what Android's
+     * own media library (Media3) allows a paused player.
+     */
+    private static final long PAUSED_FOREGROUND_MS = 10 * 60 * 1000L;
+
     static final String ACTION_PLAY = "in.dechord.app.PLAY";
     static final String ACTION_PAUSE = "in.dechord.app.PAUSE";
     static final String ACTION_NEXT = "in.dechord.app.NEXT";
@@ -71,10 +79,24 @@ public class PlaybackService extends Service {
     private Bitmap artwork;
     private String artworkFor;
 
+    /** The pause has gone on long enough: the card stays, but can be swiped away. */
+    private final Runnable leaveForeground = () -> {
+        Snapshot s = latest;
+        if (!foreground || s == null || s.playing) return;
+        stopForeground(STOP_FOREGROUND_DETACH);
+        foreground = false;
+        getSystemService(NotificationManager.class).notify(NOTIFICATION_ID, buildNotification(s));
+    };
+
     // ---- Entry points used by the plugin (any thread) -----------------------------------
 
     public static void setListener(ActionListener next) {
         listener = next;
+    }
+
+    /** Stops forwarding to [mine], unless a newer page has taken over already. */
+    public static void removeListener(ActionListener mine) {
+        if (listener == mine) listener = null;
     }
 
     public static void update(final Context context, final Snapshot snapshot) {
@@ -163,6 +185,7 @@ public class PlaybackService extends Service {
 
     @Override
     public void onDestroy() {
+        MAIN.removeCallbacks(leaveForeground);
         if (session != null) {
             session.setActive(false);
             session.release();
@@ -216,13 +239,10 @@ public class PlaybackService extends Service {
         // The service is started with startForegroundService(): Android 12+
         // crashes (ForegroundServiceDidNotStartInTimeException) unless
         // startForeground() runs within 5s — so even the paused path must
-        // start first, then detach so the card can be swiped away.
+        // start first; a pause that lasts leaves the foreground later.
         startForegroundCompat(notification);
-        if (!s.playing && foreground) {
-            stopForeground(STOP_FOREGROUND_DETACH);
-            foreground = false;
-            getSystemService(NotificationManager.class).notify(NOTIFICATION_ID, notification);
-        }
+        MAIN.removeCallbacks(leaveForeground);
+        if (!s.playing && foreground) MAIN.postDelayed(leaveForeground, PAUSED_FOREGROUND_MS);
     }
 
     private Notification.Builder baseBuilder() {
@@ -275,6 +295,7 @@ public class PlaybackService extends Service {
     }
 
     private void shutdown() {
+        MAIN.removeCallbacks(leaveForeground);
         stopForeground(STOP_FOREGROUND_REMOVE);
         foreground = false;
         getSystemService(NotificationManager.class).cancel(NOTIFICATION_ID);

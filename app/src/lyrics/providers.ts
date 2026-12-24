@@ -1,6 +1,7 @@
 import { INSTRUMENTAL_NOTICE, line, lineAlignments, withInstrumentalGaps, wordsFromRuns, type LyricLine } from './model';
 import { decodeEntities, parseEnhancedLrc, parseLrc, parseProvider, parseTtml, plainLines, type Parsed } from './parse';
 import { findLyricsBrowseId, timedYoutubeLyrics } from './youtube';
+import { BETTER_LYRICS_CREDIT, unisonCredit } from './credit';
 import { lyricsGet, urlWith } from './http';
 
 /**
@@ -143,7 +144,8 @@ export async function bini(q: LyricsQuery, get: SharedGet, hit: BiniHit | null):
 
 async function betterLyricsAt(endpoint: string, q: LyricsQuery): Promise<Parsed | null> {
   const body = await lyricsGet(urlWith(endpoint, { s: q.title, a: q.artist, d: seconds(q.durationMs), al: q.album }));
-  return body ? parseProvider(body) : null;
+  const parsed = body ? parseProvider(body) : null;
+  return parsed && { ...parsed, credit: BETTER_LYRICS_CREDIT };
 }
 export const betterLyrics = (q: LyricsQuery) => betterLyricsAt('https://lyrics-api.boidu.dev/getLyrics', q);
 export const betterLyricsPortato = (q: LyricsQuery) => betterLyricsAt('https://lyrics-api.boidu.dev/qq/getLyrics', q);
@@ -151,16 +153,23 @@ export const betterLyricsPortato = (q: LyricsQuery) => betterLyricsAt('https://l
 // ---- Unison (Unison.kt) -----------------------------------------------------------------------
 
 export async function unison(q: LyricsQuery): Promise<Parsed | null> {
-  const body = json<{ success?: boolean; data?: { lyrics?: string; format?: string; syncType?: string } }>(
+  const body = json<{
+    success?: boolean;
+    data?: { videoId?: string; lyrics?: string; format?: string; syncType?: string; submitter?: { keyId?: string; displayName?: string } };
+  }>(
     await lyricsGet(urlWith('https://unison.boidu.dev/lyrics', { song: q.title, artist: q.artist, album: q.album, duration: seconds(q.durationMs) })),
   );
   const data = body?.success ? body.data : null;
   const text = data?.lyrics?.trim();
   if (!text) return null;
-  if (data!.format?.toLowerCase() === 'ttml') return fromTtml(text);
-  if (data!.syncType?.toLowerCase() === 'plain') return fromLines(plainLines(text));
-  const enhanced = parseEnhancedLrc(text);
-  return fromLines(enhanced.length ? enhanced : parseLrc(text), text);
+  const read = () => {
+    if (data!.format?.toLowerCase() === 'ttml') return fromTtml(text);
+    if (data!.syncType?.toLowerCase() === 'plain') return fromLines(plainLines(text));
+    const enhanced = parseEnhancedLrc(text);
+    return fromLines(enhanced.length ? enhanced : parseLrc(text), text);
+  };
+  const parsed = read();
+  return parsed && { ...parsed, credit: unisonCredit(data!.videoId, data!.submitter) };
 }
 
 // ---- LyricsPlus (LyricsPlus.kt) ------------------------------------------------------------------

@@ -19,7 +19,7 @@
  * kills a backgrounded WebView still flushes it.
  */
 
-import type { Track } from './types';
+import type { MusicItem, Track } from './types';
 
 const KEY = 'dechord:library';
 /** How much play history is kept. Enough for "Recently played" and a radio seed. */
@@ -39,11 +39,13 @@ interface LocalState {
   playlists: LocalPlaylist[];
   /** Playlist ids the listener saved to the library (an "Add to library"). */
   saved: string[];
+  /** What a saved list looks like on the Saved page, which has to show it without asking YouTube. */
+  cards: MusicItem[];
   /** Tracks the listener skipped repeatedly, kept out of radios. */
   disliked: string[];
 }
 
-const EMPTY: LocalState = { likes: [], history: [], playlists: [], saved: [], disliked: [] };
+const EMPTY: LocalState = { likes: [], history: [], playlists: [], saved: [], cards: [], disliked: [] };
 
 let state: LocalState | null = null;
 const listeners = new Set<() => void>();
@@ -58,6 +60,7 @@ function load(): LocalState {
       history: Array.isArray(parsed?.history) ? parsed.history : [],
       playlists: Array.isArray(parsed?.playlists) ? parsed.playlists : [],
       saved: Array.isArray(parsed?.saved) ? parsed.saved : [],
+      cards: Array.isArray(parsed?.cards) ? parsed.cards : [],
       disliked: Array.isArray(parsed?.disliked) ? parsed.disliked : [],
     };
   } catch {
@@ -196,9 +199,41 @@ export function isPlaylistSaved(id: string): boolean {
   return load().saved.includes(id);
 }
 
-export function setPlaylistSaved(id: string, saved: boolean) {
+export function setPlaylistSaved(id: string, saved: boolean, card?: MusicItem) {
   const current = load();
   current.saved = saved ? [...new Set([id, ...current.saved])] : current.saved.filter((entry) => entry !== id);
+  if (!saved || card) current.cards = current.cards.filter((entry) => entry.id !== id);
+  if (saved && card) current.cards = [{ ...card, id }, ...current.cards];
+  save();
+}
+
+/** The saved lists as cards, the latest first. */
+export function savedPlaylists(): MusicItem[] {
+  const current = load();
+  return current.saved.map(
+    (id) =>
+      current.cards.find((card) => card.id === id) ?? {
+        kind: 'playlist',
+        id,
+        title: 'Playlist',
+        subtitle: 'YouTube',
+        artists: [],
+        album: null,
+        thumbnail: null,
+        wide: false,
+        durationSec: null,
+        explicit: false,
+      },
+  );
+}
+
+/** Puts [track]'s details wherever the library holds that song, for one that was saved by its id alone. */
+export function describeTrack(track: Track) {
+  const current = load();
+  const swap = (entry: Track) => (entry.videoId === track.videoId ? track : entry);
+  current.likes = current.likes.map(swap);
+  current.history = current.history.map(swap);
+  current.playlists = current.playlists.map((entry) => ({ ...entry, tracks: entry.tracks.map(swap) }));
   save();
 }
 

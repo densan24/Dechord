@@ -4,7 +4,8 @@ import { buildSabrFormat, EnabledTrackTypes } from 'googlevideo/utils';
 import { ytAuthSnapshot } from '@/extension/useYtAuth';
 import { botguard } from '@/playback/youtube/botguard';
 import { getInnertube, getSignedInnertube } from '@/playback/youtube/innertube';
-import { resolvePlayer, UnplayableError, usesWebPo, type PlayerClientName, type ResolvedPlayer } from '@/playback/youtube/resolver';
+import { UnplayableError, usesWebPo, type PlayerClientName, type ResolvedPlayer } from '@/playback/youtube/resolver';
+import { resolveStream } from '@/playback/youtube/resolveStream';
 
 /**
  * A picture wider than this is a music video; a square one is YouTube's art
@@ -123,7 +124,7 @@ async function resolveDirectOrSabr(
       let resolved: ResolvedPlayer;
       try {
         const yt = attempt.signed ? await getSignedInnertube() : await getInnertube();
-        resolved = await resolvePlayer(yt, videoId, attempt.skip, attempt.signed);
+        resolved = await resolveStream(yt, videoId, attempt.skip, attempt.signed);
       } catch (error) {
         if (error instanceof UnplayableError && error.ageGated && !attempt.signed) break;
         break;

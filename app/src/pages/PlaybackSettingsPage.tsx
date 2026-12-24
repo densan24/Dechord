@@ -15,6 +15,7 @@ import {
   useSetDesktopSettings,
 } from '@/desktop';
 import { useParty } from '@/party/listenTogether';
+import { chooseOutput, findOutput, useOutputDevice, useOutputDevices } from '@/playback/outputDevice';
 import { AUTOMIX_BARS } from '@/playback/automix/choices';
 import { useTurnOnAutomix } from '@/shell/AutomixWarning';
 import { BitPerfectMark } from '@/shell/QualityBadge';
@@ -23,6 +24,7 @@ import { Toggle } from './IntegrationSettings';
 import { settingsUi } from './settingsStyles';
 
 const AUTO_EXTERNAL_VALUE = '__auto__';
+const SYSTEM_OUTPUT = '';
 
 function formatRateKhz(hz: number): string {
   if (!hz) return '';
@@ -40,6 +42,10 @@ export default function PlaybackSettingsPage() {
   const syncSong = usePlayer((s) => s.syncSong);
   const { setAutoplay, setCrossfade, setAutomixBars, setShowNerdStats, setSyncSong } = usePlayer.getState();
   const automixWarning = useTurnOnAutomix();
+  const outputs = useOutputDevices();
+  const { choice: output, refused: outputRefused } = useOutputDevice();
+  const outputNow = findOutput(output, outputs);
+  const outputMissing = output !== null && !outputNow;
 
   const settings = useDesktopSettings();
   const set = useSetDesktopSettings();
@@ -128,6 +134,28 @@ export default function PlaybackSettingsPage() {
             checked={autoplay}
             onChange={setAutoplay}
           />
+          {(outputs.length > 0 || output) && (
+            <label className={settingsUi.controlRow}>
+              <span className={settingsUi.rowIcon} aria-hidden="true">
+                <Speaker size={18} />
+              </span>
+              <span className={settingsUi.rowText}>
+                <span>Play Through</span>
+                {outputMissing && <span className={settingsUi.rowDetail}>Not connected, so the system’s device plays until it is back</span>}
+                {!outputMissing && outputRefused && <span className={settingsUi.rowDetail}>It couldn’t be opened, so the system’s device plays</span>}
+              </span>
+              <Select<string>
+                label="Play Through"
+                value={(outputNow ?? output)?.id ?? SYSTEM_OUTPUT}
+                options={[
+                  { value: SYSTEM_OUTPUT, label: 'System’s Device' },
+                  ...outputs.map((device) => ({ value: device.id, label: device.name })),
+                  ...(outputMissing ? [{ value: output.id, label: output.name }] : []),
+                ]}
+                onChange={(id) => void chooseOutput(outputs.find((device) => device.id === id) ?? null)}
+              />
+            </label>
+          )}
           <label
             className={`${settingsUi.controlRow} ${mixingHeld ? 'cursor-not-allowed opacity-50 hover:bg-transparent' : ''}`}
           >

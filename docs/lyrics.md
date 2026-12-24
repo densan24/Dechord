@@ -23,7 +23,7 @@ The race, as on the phone:
 - Otherwise the first timed one wins, or with "prefer syllable timing" the search carries on for a word-timed one.
 - Genius is only asked if everything above it missed.
 - BiniLyrics names the recording (an ISRC) first, within 2.5 s.
-- Results are cached for 12 hours per track.
+- Lyrics found are cached for 12 hours per track. None found is only believed for two minutes, and is asked again as soon as the connection is back: a provider that couldn't be reached looks the same as one that has nothing.
 
 ## Who can be reached from the page (measured 2026-10-16)
 
@@ -34,6 +34,24 @@ The race, as on the phone:
 | lyrics-api.boidu.dev, unison.boidu.dev | echoes `localhost` only | direct, falling back to the extension elsewhere |
 | KuGou, Genius, music.apple.com and amp-api (Apple artist/motion art) | none | extension |
 | translate.googleapis.com (am-lyrics' translation) | `*` | direct |
+
+## What each provider asks (read 2026-12-24)
+
+"Answers" is one request to each host from a server on the internet, not from a phone or the app.
+
+| Provider | Answers | What its own pages say | Dechord |
+|---|---|---|---|
+| LRCLIB | yes | Open to every app, no key. The app must say who it is, and must stay away as long as `Retry-After` says or be banned. About 90 requests a minute per address. [Docs](https://lrclib.net/docs) | Sends `Lrclib-Client`; a host that says to come back later isn't asked before that (`http.ts`, all providers). |
+| Unison | yes | Free for people, non-profits and open-source apps; not for companies. 600 requests a minute. From 7 February 2027 an app must show "Lyrics from Unison" linked to the song, and the submitter's name linked to them, or may lose access. [Docs](https://unison.boidu.dev/docs) | Shown under the lyrics, also for a download's saved lyrics (`credit.ts`). Lyrics that came through a connected phone name Unison only: the phone doesn't pass on who submitted them. |
+| BetterLyrics, Portato | yes | Free. A song nobody has asked for before needs a key on the main route, and no keys are being given out; Portato needs none. A link is appreciated. [Docs](https://lyrics-api-docs.boidu.dev/) | A link under the lyrics. A song it hasn't kept is a miss, and the next provider answers. |
+| LyricsPlus | one of two mirrors | Collects from Apple Music, Spotify, QQ and Deezer; "distributed unofficially", and gives no permission to reproduce them. [Source](https://github.com/ibratabian17/LyricsPlus) | Asked. |
+| lrc.red, BiniLyrics | yes | No terms found. BiniLyrics now sends its callers on to lrc.red, so the two have the same lyrics. | Asked. |
+| KuGou | yes | Its app's own interface; no public terms found. | Asked. |
+| Genius | not tried | Its [terms](https://genius.com/static/terms) forbid collecting its content by automated means. | Asked last, for plain text, when nobody else has anything. **For Danny:** keep it, or switch it off by default. |
+| YouTube captions | — | Part of ordinary YouTube, as playback is. | Asked. |
+| YouTube Music | — | Needs `music.youtube.com`, which `ROOM.md` §7 rules out. | Listed, marked unavailable. |
+
+None of these licenses the words themselves; songwriters and publishers own them.
 
 How the extension route works:
 - `lyrics.fetch` (`extension/lib/lyricsFetch.ts`) serves only the hosts in `lib/lyricHosts.ts`.

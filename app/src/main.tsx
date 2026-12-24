@@ -3,6 +3,7 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { createBrowserRouter, RouterProvider } from 'react-router';
 import { queryClient } from '@/lib/queryClient';
+import { checkGoogle } from '@/account/google';
 import { routes } from '@/routes';
 import { installNativeShell } from '@/shell/native';
 import '@/styles/global.css';
@@ -14,6 +15,7 @@ const router = createBrowserRouter(routes);
  * shell/native.ts). Everywhere else this resolves immediately.
  */
 void installNativeShell().then(() => {
+  void checkGoogle();
   createRoot(document.getElementById('root')!).render(
     <StrictMode>
       <QueryClientProvider client={queryClient}>

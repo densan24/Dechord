@@ -376,7 +376,10 @@ describe('AlbumActions', () => {
     expect(favItem).toBeDefined();
     act(() => favItem.click());
     expect(mockAddMutate).toHaveBeenCalledWith(
-      { playlistId: 'PL_FAV', videoId: ['v1', 'v2'] },
+      {
+        playlistId: 'PL_FAV',
+        tracks: [expect.objectContaining({ videoId: 'v1', title: 'Opening Track' }), expect.objectContaining({ videoId: 'v2', title: 'Aftermath' })],
+      },
       expect.any(Object),
     );
 

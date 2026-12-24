@@ -138,7 +138,24 @@ export function DetailHeader({ info, onPlay, onShuffle, canPlay, extra, rightAct
               aria-pressed={library.saved}
               title={library.saved ? 'In your library' : 'Add to Library'}
               disabled={setSaved.isPending}
-              onClick={() => setSaved.mutate({ playlistId: library.playlistId, saved: !library.saved })}
+              onClick={() =>
+                setSaved.mutate({
+                  playlistId: library.playlistId,
+                  saved: !library.saved,
+                  card: {
+                    kind: source?.type === 'album' ? 'album' : 'playlist',
+                    id: library.playlistId,
+                    title: info.title,
+                    subtitle: info.subtitle,
+                    artists: info.artists,
+                    album: null,
+                    thumbnail: info.thumbnail,
+                    wide: false,
+                    durationSec: null,
+                    explicit: info.explicit,
+                  },
+                })
+              }
             >
               {library.saved ? <Check size={18} strokeWidth={2.4} /> : <Plus size={18} strokeWidth={2.4} />}
             </button>

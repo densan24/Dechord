@@ -18,6 +18,44 @@ export function getInnertube(): Promise<Innertube> {
   return instance;
 }
 
+/** YouTube.js's persistent cache entry for the session, visitor id included. */
+const SESSION_CACHE_KEY = 'innertube_session_data';
+
+let renewing: Promise<Innertube> | null = null;
+
+/**
+ * A new anonymous session in place of [stale], with a visitor id YouTube
+ * hasn't seen before. YouTube.js caches the session for good, so a visitor in
+ * a group YouTube serves badly (streamHealth.ts) would otherwise stay there
+ * across restarts. Callers holding an instance another deck already replaced
+ * get the replacement rather than a second new session. If no new session can
+ * be made, the old one stays in use and this rejects.
+ */
+export function renewInnertube(stale: Innertube): Promise<Innertube> {
+  renewing ??= (async () => {
+    const current = await instance?.catch(() => null);
+    if (current && current !== stale) return current;
+    const before = stale.session.context.client.visitorData;
+    const { UniversalCache, ProtoUtils, Utils } = await import('youtubei.js/web');
+    await new UniversalCache(true).remove(SESSION_CACHE_KEY).catch(() => undefined);
+    const fresh = await create(simpleRequestFetch, true);
+    if (fresh.session.context.client.visitorData === before) {
+      // YouTube handed the same visitor back: make one up, as YouTube.js does without a server session.
+      fresh.session.context.client.visitorData = ProtoUtils.encodeVisitorData(
+        Utils.generateRandomString(11),
+        Math.floor(Date.now() / 1000),
+      );
+    }
+    instance = Promise.resolve(fresh);
+    // Built from the same cached session, so it goes with it.
+    signedInstance = null;
+    return fresh;
+  })().finally(() => {
+    renewing = null;
+  });
+  return renewing;
+}
+
 /**
  * A second instance for signed-in requests (prompt §5.3). Its InnerTube calls
  * go through the extension (`yt.fetch` with `auth`), which adds the user's
@@ -146,7 +184,8 @@ async function isFirstRun(): Promise<boolean> {
   }
 }
 
-async function create(fetch: typeof globalThis.fetch = simpleRequestFetch): Promise<Innertube> {
+/** @param strict fail when YouTube gives no session, rather than settle for one made up locally. */
+async function create(fetch: typeof globalThis.fetch = simpleRequestFetch, strict = false): Promise<Innertube> {
   const started = performance.now();
   const { Innertube, Platform, UniversalCache } = await import('youtubei.js/web');
 
@@ -165,6 +204,7 @@ async function create(fetch: typeof globalThis.fetch = simpleRequestFetch): Prom
       cache: new UniversalCache(true),
       fetch,
       retrieve_player: true,
+      ...(strict && { fail_fast: true }),
     });
     const client = yt.session.context.client;
     trackLog.i(

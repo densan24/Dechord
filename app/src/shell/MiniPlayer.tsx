@@ -15,12 +15,15 @@ import { useVersionSwitching } from './VersionSheen';
 
 const button =
   'grid size-11 shrink-0 place-items-center rounded-full text-primary transition-[scale,opacity] duration-100 ease-in active:scale-90 disabled:opacity-35';
+// The dock's fold (PhoneDock): the skip buttons give the row their width, and swipes still skip.
+const skip = `${button} transition-[scale,opacity,width]! duration-200!`;
+const skipGone = 'w-0! opacity-0!';
 
 /** The song's progress along the bar's foot; drawn from the media clock, not React state. */
 function Progress({ paused }: { paused: boolean }) {
   const { bar } = useScrubber(paused);
   return (
-    <div className="pointer-events-none absolute inset-x-3 bottom-0 h-0.5 overflow-hidden rounded-pill bg-quinary" aria-hidden="true">
+    <div className="pointer-events-none absolute inset-x-6 bottom-0 h-0.5 overflow-hidden rounded-pill bg-quinary" aria-hidden="true">
       <div ref={bar} className="size-full origin-left [transform:scaleX(0)] bg-secondary" />
     </div>
   );
@@ -31,8 +34,9 @@ function Progress({ paused }: { paused: boolean }) {
  * next over a progress line. A tap or a swipe up opens the full player, a
  * swipe left or right skips (BitChord's MiniPlayer). It reads the one player
  * store, so it stays in step with the full player and the lock screen.
+ * [folded] is the dock's one-row shape, between the tab and Search.
  */
-export function MiniPlayer() {
+export function MiniPlayer({ folded = false }: { folded?: boolean }) {
   const nowPlaying = usePlayer((s) => s.nowPlaying);
   const explicit = usePlayer((s) => {
     const entry = s.queue[s.index]?.track;
@@ -78,7 +82,7 @@ export function MiniPlayer() {
     <div
       data-player-pill
       data-mini-player
-      className={`glass-pill absolute inset-x-2 bottom-[calc(env(safe-area-inset-bottom,0px)+8px)] z-[calc(var(--z-web-chrome)-2)] flex h-(--mini-player-height) touch-none items-center rounded-[14px] pr-0.5 pl-1.5 select-none ${covered ? 'pointer-events-none invisible' : 'pointer-events-auto'}`}
+      className={`glass-pill absolute flex touch-none items-center rounded-pill pr-1 select-none transition-[left,right,bottom,height,padding] duration-[420ms] ease-(--spring-soft) ${folded ? 'inset-x-[calc(1rem+var(--phone-dock-folded)+10px)] bottom-[calc(env(safe-area-inset-bottom,0px)+var(--phone-dock-lift))] h-(--phone-dock-folded) pl-2' : 'inset-x-3 bottom-[calc(env(safe-area-inset-bottom,0px)+var(--phone-dock-lift)+var(--phone-tab-bar-height)+var(--phone-dock-gap))] h-(--mini-player-height) pl-2.5'} ${covered ? 'pointer-events-none invisible' : 'pointer-events-auto'}`}
       role="region"
       aria-label="Player"
       onPointerEnter={() => void preloadFullScreenPlayer()}
@@ -92,7 +96,7 @@ export function MiniPlayer() {
           onClick={open}
         >
           {/* A music video plays here in small, at 16:9, as in the desktop pill. */}
-          <span data-pill-artwork data-mini-art className={`relative h-10 shrink-0 overflow-hidden rounded-[8px] ${video ? 'w-[71px] bg-black' : 'w-10 bg-joe'}`}>
+          <span data-pill-artwork data-mini-art className={`relative shrink-0 overflow-hidden rounded-[8px] ${folded ? 'h-8' : 'h-9'} ${video ? (folded ? 'w-[57px] bg-black' : 'w-16 bg-black') : folded ? 'w-8 bg-joe' : 'w-9 bg-joe'}`}>
             {artworkUrl && (
               <img
                 key={artworkUrl}
@@ -115,13 +119,13 @@ export function MiniPlayer() {
           </span>
         </button>
       </div>
-      <button type="button" className={button} aria-label="Previous" onClick={() => usePlayer.getState().previous()}>
+      <button type="button" className={`${skip} ${folded ? skipGone : ''}`} inert={folded} aria-label="Previous" onClick={() => usePlayer.getState().previous()}>
         <BackwardIcon size={28} pulse={prevPulse} />
       </button>
       <button type="button" className={button} aria-label={loading ? 'Loading' : playing ? 'Pause' : 'Play'} onClick={() => usePlayer.getState().togglePlay()}>
         {loading ? <PillLoader size={22} /> : <PlayPauseIcon playing={playing} size={32} />}
       </button>
-      <button type="button" className={button} disabled={!hasNext} aria-label="Next" onClick={() => usePlayer.getState().next()}>
+      <button type="button" className={`${skip} ${folded ? skipGone : ''}`} inert={folded} disabled={!hasNext} aria-label="Next" onClick={() => usePlayer.getState().next()}>
         <ForwardIcon size={28} pulse={nextPulse} />
       </button>
       <Progress paused={covered} />

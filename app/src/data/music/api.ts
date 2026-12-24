@@ -10,11 +10,13 @@
  *
  *   • catalogue  → `yt/source.ts` (www.youtube.com, the ordinary WEB client)
  *   • library    → `local.ts` (on the device, no account)
+ *   • a signed-in account's own playlists → `account/youtube.ts`, by their ids
  *
  * Nothing here talks to a music host, needs a Google account, or fabricates a
  * section YouTube can't fill.
  */
 
+import { accountPlaylistId } from '@/account/google';
 import { asRecord, bestThumbnail, findOne, type Raw } from '@/data/music/yt/client';
 import * as yt from '@/data/music/yt/source';
 import * as local from './local';
@@ -54,6 +56,74 @@ function itemOfTrack(track: Track): MusicItem {
     durationSec: track.durationSec,
     explicit: track.explicit,
   };
+}
+
+// ---- Playlists on this device ------------------------------------------------
+
+const LOCAL_PLAYLIST = 'dechord:playlist:';
+
+/** The page id of a playlist kept on this device. */
+export const localPlaylistPage = (id: string) => `${LOCAL_PLAYLIST}${id}`;
+
+/** The on-device playlist [id] names, in any form the app has used for one, or null for one of YouTube's. */
+export function localPlaylistId(id: string): string | null {
+  const bare = id.replace(/^VL/, '');
+  if (bare.startsWith(LOCAL_PLAYLIST)) return bare.slice(LOCAL_PLAYLIST.length);
+  return bare.startsWith('dechord-') ? bare : null;
+}
+
+function itemOfPlaylist(entry: local.LocalPlaylist): MusicItem {
+  return {
+    kind: 'playlist',
+    id: localPlaylistPage(entry.id),
+    title: entry.title,
+    subtitle: songCount(entry.tracks.length),
+    artists: [],
+    album: null,
+    thumbnail: entry.tracks[0]?.thumbnail ?? null,
+    wide: false,
+    durationSec: null,
+    explicit: false,
+  };
+}
+
+const songCount = (count: number) => `${count} ${count === 1 ? 'song' : 'songs'}`;
+
+/** "12 songs • 48 minutes", without the time while a song's length isn't known. */
+function playlistMeta(tracks: Track[]): string {
+  const known = tracks.length > 0 && tracks.every((track) => track.durationSec != null);
+  if (!known) return songCount(tracks.length);
+  const minutes = Math.max(1, Math.round(tracks.reduce((sum, track) => sum + (track.durationSec ?? 0), 0) / 60));
+  const hours = Math.floor(minutes / 60);
+  const parts = [
+    hours ? `${hours} ${hours === 1 ? 'hour' : 'hours'}` : null,
+    minutes % 60 || !hours ? `${minutes % 60} ${minutes % 60 === 1 ? 'minute' : 'minutes'}` : null,
+  ];
+  return `${songCount(tracks.length)} • ${parts.filter(Boolean).join(', ')}`;
+}
+
+function localPlaylistPageOf(id: string): PlaylistPage {
+  const entry = local.playlist(id);
+  if (!entry) throw new Error('That playlist is gone from this device');
+  return {
+    id: localPlaylistPage(entry.id),
+    title: entry.title,
+    subtitle: 'Playlist',
+    meta: playlistMeta(entry.tracks),
+    description: null,
+    thumbnail: entry.tracks[0]?.thumbnail ?? null,
+    artists: [],
+    explicit: false,
+    library: null,
+    // A song is in a playlist here once, so its own id names the entry.
+    tracks: entry.tracks.map((track) => ({ ...track, removal: { playlistId: entry.id, setVideoId: track.videoId } })),
+  };
+}
+
+/** The header's "Add to Library" state for a list of YouTube's. */
+function libraryState(id: string): { playlistId: string; saved: boolean } {
+  const playlistId = id.replace(/^VL/, '');
+  return { playlistId, saved: local.isPlaylistSaved(playlistId) };
 }
 
 /** The genres Home and the Genres page show, from Settings → Content. */
@@ -98,24 +168,13 @@ function localShelves(): Shelf[] {
       seeAll: { browseId: 'dechord:library:recent', params: null },
     });
   }
-  const saved = local.playlists().filter((entry) => entry.tracks.length);
-  if (saved.length) {
+  const own = local.playlists().filter((entry) => entry.tracks.length);
+  if (own.length) {
     shelves.push({
       title: 'Your playlists',
       strapline: null,
       layout: 'square',
-      items: saved.slice(0, 12).map((entry) => ({
-        kind: 'playlist' as const,
-        id: `dechord:playlist:${entry.id}`,
-        title: entry.title,
-        subtitle: `${entry.tracks.length} ${entry.tracks.length === 1 ? 'track' : 'tracks'}`,
-        artists: [],
-        album: null,
-        thumbnail: entry.tracks[0]?.thumbnail ?? null,
-        wide: false,
-        durationSec: null,
-        explicit: false,
-      })),
+      items: own.slice(0, 12).map(itemOfPlaylist),
       seeAll: { browseId: 'dechord:library:playlists', params: null },
     });
   }
@@ -231,6 +290,7 @@ export async function fetchAlbum(id: string): Promise<AlbumPage> {
     id,
     ...chunk.header,
     subtitle: chunk.header.subtitle.replace(/^Playlist/, 'Album'),
+    library: libraryState(id),
     tracks,
     playlistId: id.replace(/^VL/, ''),
     more: chunk.next ? [moreShelf(id, tracks)] : [],
@@ -274,8 +334,12 @@ function tracksPage(tracks: Track[], next: string | null): Paged<Track[]> {
 }
 
 export async function fetchPlaylist(id: string): Promise<{ page: PlaylistPage; more: Paged<Track[]>['next'] }> {
+  const own = localPlaylistId(id);
+  if (own) return { page: localPlaylistPageOf(own), more: null };
+  const account = accountPlaylistId(id);
+  if (account) return (await import('@/account/youtube')).fetchAccountPlaylist(account);
   const chunk = await yt.playlist(id);
-  const page: PlaylistPage = { id, ...chunk.header, tracks: chunk.tracks };
+  const page: PlaylistPage = { id, ...chunk.header, library: libraryState(id), tracks: chunk.tracks };
   const next = tracksPage([], chunk.next).next;
   return { page, more: next };
 }
@@ -285,15 +349,10 @@ export async function fetchBrowse({ browseId }: BrowseLink): Promise<BrowsePage>
   if (browseId.startsWith('dechord:library:')) {
     return fetchLibrary(browseId.slice('dechord:library:'.length) as LibrarySection).then((page) => page.data);
   }
-  if (browseId.startsWith('dechord:playlist:')) {
-    const entry = local.playlist(browseId.slice('dechord:playlist:'.length));
-    if (!entry) throw new Error('That playlist is gone from this device');
-    return {
-      title: entry.title,
-      shelves: [],
-      grid: [],
-      tracks: entry.tracks,
-    };
+  const own = localPlaylistId(browseId);
+  if (own) {
+    const { title, tracks } = localPlaylistPageOf(own);
+    return { title, shelves: [], grid: [], tracks };
   }
   const page = await yt.anyPage(browseId);
   if (!page) throw new Error('Nothing to show for that link');
@@ -344,34 +403,17 @@ export async function fetchWatchNext(videoId: string, _signedIn = false): Promis
 function pageOf(section: LibrarySection, title: string): BrowsePage {
   const likes = local.likedTracks();
   const tracks = local.history();
-  const lists = local.playlists();
 
   switch (section) {
     case 'recent':
-      return { title, shelves: [], grid: [], tracks };
+      // The row's own id is what "Remove from history" names.
+      return { title, shelves: [], grid: [], tracks: tracks.map((track) => ({ ...track, historyToken: track.videoId })) };
     case 'songs':
       return { title, shelves: [], grid: [], tracks: likes };
     case 'albums':
-    case 'playlists': {
-      const saved = lists.filter((entry) => (section === 'playlists' ? true : entry.tracks.length > 2));
-      return {
-        title,
-        shelves: [],
-        grid: saved.map((entry) => ({
-          kind: 'playlist' as const,
-          id: `dechord:playlist:${entry.id}`,
-          title: entry.title,
-          subtitle: `${entry.tracks.length} ${entry.tracks.length === 1 ? 'track' : 'tracks'}`,
-          artists: [],
-          album: null,
-          thumbnail: entry.tracks[0]?.thumbnail ?? null,
-          wide: false,
-          durationSec: null,
-          explicit: false,
-        })),
-        tracks: [],
-      };
-    }
+      return { title, shelves: [], grid: local.savedPlaylists(), tracks: [] };
+    case 'playlists':
+      return { title, shelves: [], grid: local.playlists().map(itemOfPlaylist), tracks: [] };
     case 'artists': {
       const byArtist = new Map<string, MusicItem>();
       for (const track of [...likes, ...tracks]) {
@@ -419,6 +461,7 @@ function pageOf(section: LibrarySection, title: string): BrowsePage {
  */
 export async function fetchLibrary(section: LibrarySection): Promise<Paged<BrowsePage>> {
   const title = LIBRARY_SECTIONS[section]?.title ?? 'Library';
+  void nameUnknownTracks();
   const page = pageOf(section, title);
   // "Made for You" mixes are searches, so fill them in from YouTube.
   const shelves = await Promise.all(
@@ -450,24 +493,48 @@ export async function fetchLikeStatus(videoId: string): Promise<LikeStatus> {
 }
 
 /**
- * Likes a track. [track] carries the metadata the library keeps; callers that
- * only know the id (a row from a page that has already unmounted) still get a
- * usable entry.
+ * Likes a track. [track] carries the metadata the library keeps, so callers
+ * pass the song they show. One that only knows the id (a like made on another
+ * device) has the song's name looked up afterwards.
  */
-export async function setTrackLiked(videoId: string, liked: boolean, track?: Track): Promise<void> {
-  const subject = track ?? local.findTrack(videoId) ?? placeholder(videoId);
-  local.setLiked(subject, liked);
+export async function setTrackLiked(videoId: string, liked: boolean, track?: Track | null): Promise<void> {
+  local.setLiked(trackFor(videoId, track), liked);
+  void nameUnknownTracks();
 }
 
-export async function setTrackDisliked(videoId: string, disliked: boolean, track?: Track): Promise<void> {
-  const subject = track ?? local.findTrack(videoId) ?? placeholder(videoId);
-  local.setDisliked(subject, disliked);
+export async function setTrackDisliked(videoId: string, disliked: boolean, track?: Track | null): Promise<void> {
+  local.setDisliked(trackFor(videoId, track), disliked);
+}
+
+/** What the library keeps of a song: not where the row it came from sat in some list. */
+function trackFor(videoId: string, track?: Track | null): Track {
+  const { removal: _removal, historyToken: _token, ...kept } = track ?? local.findTrack(videoId) ?? placeholder(videoId);
+  return kept;
+}
+
+const UNKNOWN = 'Unknown track';
+const lookedUp = new Set<string>();
+
+/**
+ * Finds the names of songs saved by their id alone. Earlier versions saved
+ * every song that way unless it had been played before, so libraries hold
+ * rows called "Unknown track". Each is asked for once per run.
+ */
+async function nameUnknownTracks(): Promise<void> {
+  const unknown = [...local.likedTracks(), ...local.playlists().flatMap((entry) => entry.tracks)]
+    .filter((track) => track.title === UNKNOWN && !track.artists.length && !lookedUp.has(track.videoId))
+    .map((track) => track.videoId);
+  for (const videoId of new Set(unknown)) {
+    lookedUp.add(videoId);
+    const found = await fetchTrackLinks(videoId);
+    if (found?.title) local.describeTrack(found);
+  }
 }
 
 function placeholder(videoId: string): Track {
   return {
     videoId,
-    title: 'Unknown track',
+    title: UNKNOWN,
     artists: [],
     album: null,
     durationSec: null,
@@ -492,18 +559,31 @@ export async function fetchPlaylistOptions(_videoId: string): Promise<PlaylistOp
 export async function addToPlaylist(playlistId: string, videoId: string | string[], tracks?: Track[]): Promise<void> {
   const ids = (Array.isArray(videoId) ? videoId : [videoId]).filter(Boolean);
   if (!ids.length) return;
-  const items = tracks ?? ids.map((id) => local.findTrack(id) ?? placeholder(id));
-  local.addToPlaylist(playlistId.replace(/^dechord:playlist:/, ''), items);
+  const items = ids.map((id) => trackFor(id, tracks?.find((track) => track.videoId === id)));
+  const own = localPlaylistId(playlistId) ?? playlistId;
+  if (!local.playlist(own)) throw new Error('That playlist is gone from this device');
+  local.addToPlaylist(own, items);
+  void nameUnknownTracks();
 }
 
 export async function createPlaylist(title: string, videoIds: string[], _description = '', tracks?: Track[]): Promise<string> {
-  const items = tracks ?? videoIds.map((id) => local.findTrack(id) ?? placeholder(id));
-  return local.createPlaylist(title, items).id;
+  const items = videoIds.map((id) => trackFor(id, tracks?.find((track) => track.videoId === id)));
+  const { id } = local.createPlaylist(title, items);
+  void nameUnknownTracks();
+  return id;
+}
+
+export async function renamePlaylist(playlistId: string, title: string): Promise<void> {
+  if (title.trim()) local.renamePlaylist(localPlaylistId(playlistId) ?? playlistId, title.trim());
+}
+
+export async function deletePlaylist(playlistId: string): Promise<void> {
+  local.deletePlaylist(localPlaylistId(playlistId) ?? playlistId);
 }
 
 /** One entry out of a playlist on this device. */
 export async function removeFromPlaylist(playlistId: string, videoId: string, _setVideoId?: string): Promise<void> {
-  local.removeTrackFromPlaylist(playlistId.replace(/^dechord:playlist:/, ''), videoId);
+  local.removeTrackFromPlaylist(localPlaylistId(playlistId) ?? playlistId, videoId);
 }
 
 /** Removes a row from the history; the row's token *is* the video id here. */
@@ -511,8 +591,9 @@ export async function removeFromHistory(videoId: string): Promise<void> {
   local.removeFromHistory(videoId);
 }
 
-export async function setListSaved(playlistId: string, saved: boolean): Promise<void> {
-  local.setPlaylistSaved(playlistId.replace(/^VL/, ''), saved);
+/** Keeps a YouTube album or playlist on the Saved page. [card] is what that page shows for it. */
+export async function setListSaved(playlistId: string, saved: boolean, card?: MusicItem): Promise<void> {
+  local.setPlaylistSaved(playlistId.replace(/^VL/, ''), saved, card);
 }
 
 // ---- Radio (what plays next) ----------------------------------------------

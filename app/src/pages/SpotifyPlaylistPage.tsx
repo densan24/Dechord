@@ -1,4 +1,3 @@
-import { useMutation } from '@tanstack/react-query';
 import { ListPlus } from 'lucide-react';
 import { useState } from 'react';
 import { useNavigate, useParams } from 'react-router';
@@ -6,9 +5,8 @@ import { DetailHeader, detailButton } from '@/components/music/DetailHeader';
 import { playList, shuffleList } from '@/components/music/play';
 import { EmptyState, LoadError, NeedsExtension } from '@/components/music/States';
 import { TrackList } from '@/components/music/TrackList';
-import { createPlaylist } from '@/data/music/api';
-import { useSignedIn } from '@/data/music/queries';
-import type { HeaderInfo } from '@/data/music/types';
+import { useCreatePlaylist } from '@/data/music/queries';
+import type { HeaderInfo, Track } from '@/data/music/types';
 import { useSpotifyPlaylistInfo, useSpotifyRows } from '@/data/spotify/queries';
 import { useExtension } from '@/extension/useExtension';
 import { useSpotifySignedIn } from '@/extension/useSpotifyAuth';
@@ -20,7 +18,7 @@ import { detailFooter } from './pageStyles';
 /**
  * A Spotify playlist as an ordinary playlist page (MainViewModel.openSpotifyPage):
  * Spotify's rows go up at once, each swapped for its YouTube Music song as the
- * match arrives. Import keeps the result as a YouTube Music playlist
+ * match arrives. Import keeps the result as a playlist on this device
  * (SpotifyImportAlert), with the songs that found nothing left out and named.
  */
 export default function SpotifyPlaylistPage() {
@@ -66,7 +64,7 @@ export default function SpotifyPlaylistPage() {
         canPlay={playable.length > 0}
         onPlay={() => playList(playable, 0, context)}
         onShuffle={() => shuffleList(playable, context)}
-        extra={<ImportButton title={info.data.name} videoIds={playable.map((t) => t.videoId)} ready={rows.matching === 0} />}
+        extra={<ImportButton title={info.data.name} tracks={playable} ready={rows.matching === 0} />}
       />
       <TrackList tracks={rows.rows} variant="playlist" source={context.source} />
       <footer className={detailFooter}>
@@ -76,32 +74,29 @@ export default function SpotifyPlaylistPage() {
   );
 }
 
-/** Keeps the matched songs as a private YouTube Music playlist; asks once before writing to the account. */
-function ImportButton({ title, videoIds, ready }: { title: string; videoIds: string[]; ready: boolean }) {
-  const ytSignedIn = useSignedIn();
+/** Keeps the matched songs as a playlist on this device; asks once before making it. */
+function ImportButton({ title, tracks, ready }: { title: string; tracks: Track[]; ready: boolean }) {
   const navigate = useNavigate();
   const [confirming, setConfirming] = useState(false);
-  const create = useMutation({
-    mutationFn: () => createPlaylist(title, videoIds, 'Imported from Spotify with Dechord'),
-    onSuccess: (playlistId) => navigate(`/playlist/${encodeURIComponent(`VL${playlistId}`)}`),
-  });
-  if (!ytSignedIn) return null;
+  const create = useCreatePlaylist();
+  const make = () =>
+    create.mutate({ title, tracks }, { onSuccess: (page) => void navigate(`/playlist/${encodeURIComponent(page)}`) });
   const label = !ready
-    ? 'Import to YouTube Music (matching…)'
+    ? 'Import to Playlists (matching…)'
     : create.isPending
       ? 'Importing…'
       : create.isError
         ? 'Import failed. Try again'
         : confirming
-          ? `Make a private playlist of ${videoIds.length} songs?`
-          : 'Import to YouTube Music';
+          ? `Make a playlist of ${tracks.length} songs?`
+          : 'Import to Playlists';
   return (
     <button
       className={confirming ? detailButton.pill : detailButton.circle}
       aria-label={label}
       title={label}
-      disabled={!ready || !videoIds.length || create.isPending}
-      onClick={() => (confirming ? (setConfirming(false), create.mutate()) : setConfirming(true))}
+      disabled={!ready || !tracks.length || create.isPending}
+      onClick={() => (confirming ? (setConfirming(false), make()) : setConfirming(true))}
       onBlur={() => setConfirming(false)}
     >
       <ListPlus size={18} strokeWidth={2.2} />

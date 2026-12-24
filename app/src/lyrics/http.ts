@@ -40,6 +40,27 @@ const NATIVE_ORIGINS = [
   'https://lyricsplus.binimum.org',
 ];
 
+/** LRCLIB requires an app to say who it is, by this header where the User-Agent can't be set (https://lrclib.net/docs). */
+const IDENTIFIED: Record<string, Record<string, string>> = {
+  'https://lrclib.net': { 'Lrclib-Client': 'Dechord (https://github.com/densan24/Dechord)' },
+};
+
+/** Hosts that asked to be left alone for a while, and until when. */
+const resting = new Map<string, number>();
+
+/**
+ * A host that is asked too often says how long to stay away (Retry-After, in
+ * seconds or as a date), and LRCLIB bans an app that doesn't. A third more is
+ * added at random, so that many of us don't come back at once.
+ */
+function heed(origin: string, status: number, retryAfter: string | null | undefined) {
+  if (status !== 429 && status !== 503) return;
+  const stated = Number(retryAfter || NaN) * 1000 || Date.parse(retryAfter ?? '') - Date.now();
+  // 503 is also what a host that is merely down says; without a time it is asked again as before.
+  const wait = stated > 0 ? stated : status === 429 ? 30_000 : 0;
+  if (wait) resting.set(origin, Date.now() + wait * (1 + Math.random() * 0.3));
+}
+
 const DIRECT_TIMEOUT_MS = 6000;
 const EXTENSION_TIMEOUT_MS = 15_000;
 
@@ -98,7 +119,7 @@ const NATIVE_HEADERS: Record<string, Record<string, string>> = {
 async function viaNativeApp(url: string, headers: Record<string, string> | undefined): Promise<string | null> {
   const { origin } = new URL(url);
   if (!NATIVE_ORIGINS.includes(origin)) return null;
-  const pending = nativeCall<{ status: number; data: unknown }>('CapacitorHttp', 'request', {
+  const pending = nativeCall<{ status: number; data: unknown; headers?: Record<string, string> }>('CapacitorHttp', 'request', {
     url,
     method: 'GET',
     headers: { Accept: 'application/json, text/plain, */*', 'User-Agent': navigator.userAgent, ...NATIVE_HEADERS[origin], ...headers },
@@ -108,7 +129,8 @@ async function viaNativeApp(url: string, headers: Record<string, string> | undef
   });
   if (!pending) return null;
   try {
-    const { status, data } = await pending;
+    const { status, data, headers: answered } = await pending;
+    heed(origin, status, headerOf(answered, 'retry-after'));
     if (!(status >= 200 && status < 300)) return null;
     // A JSON content type arrives already parsed, whatever was asked for.
     return typeof data === 'string' ? data : JSON.stringify(data);
@@ -126,6 +148,7 @@ async function viaExtension(url: string, headers: Record<string, string> | undef
       { url, ...(headers && { headers }) },
       { timeoutMs: EXTENSION_TIMEOUT_MS },
     );
+    heed(new URL(url).origin, response.status, headerOf(response.headers, 'retry-after'));
     if (response.status < 200 || response.status >= 300) return null;
     return response.bodyEncoding === 'base64' ? new TextDecoder().decode(Uint8Array.from(atob(response.body), (c) => c.charCodeAt(0))) : response.body;
   } catch (error) {
@@ -140,7 +163,14 @@ async function viaExtension(url: string, headers: Record<string, string> | undef
   }
 }
 
-export async function lyricsGet(url: string, { route = 'direct', headers, patient }: GetOptions = {}): Promise<string | null> {
+/** Header names keep the server's own case on Android. */
+const headerOf = (headers: Record<string, string> | undefined, name: string) =>
+  Object.entries(headers ?? {}).find(([key]) => key.toLowerCase() === name)?.[1];
+
+export async function lyricsGet(url: string, { route = 'direct', headers: own, patient }: GetOptions = {}): Promise<string | null> {
+  const { origin } = new URL(url);
+  if ((resting.get(origin) ?? 0) > Date.now()) return null;
+  const headers = IDENTIFIED[origin] ? { ...IDENTIFIED[origin], ...own } : own;
   if (route === 'extension') return viaExtension(url, headers);
   try {
     const response = await fetch(url, {
@@ -148,6 +178,7 @@ export async function lyricsGet(url: string, { route = 'direct', headers, patien
       signal: AbortSignal.timeout(patient ? EXTENSION_TIMEOUT_MS : DIRECT_TIMEOUT_MS),
       referrerPolicy: 'no-referrer',
     });
+    heed(origin, response.status, response.headers.get('retry-after'));
     return response.ok ? await response.text() : null;
   } catch (error) {
     // A CORS refusal looks like a network error from here; the extension isn't bound by it.

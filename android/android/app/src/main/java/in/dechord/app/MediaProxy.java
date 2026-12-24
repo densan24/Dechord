@@ -26,7 +26,7 @@ import fi.iki.elonen.NanoHTTPD;
  * bytes, with Range support so audio seeking and MSE segment fetches work, and
  * no request or response body is stored. The only thing added is the headers
  * YouTube wants, and CORS headers on the way back so the WebView will read the
- * answer.
+ * answer. That goes for refusals too: the player's recovery depends on seeing them.
  */
 public class MediaProxy extends NanoHTTPD {
 
@@ -80,6 +80,27 @@ public class MediaProxy extends NanoHTTPD {
         return false;
     }
 
+    /**
+     * Whether a request goes out as YouTube's own web page. Audio URLs handed to
+     * the VISIONOS client don't: that client sends no Origin or Referer, and with
+     * a web page's they are refused part-way through a track. The desktop's and
+     * the extension's rule 7 (extension/lib/rules.ts) does the same.
+     */
+    static boolean wantsYouTubeOrigin(String host, String query) {
+        boolean media = host != null && (host.equals("googlevideo.com") || host.endsWith(".googlevideo.com"));
+        return !media || query == null || !("&" + query + "&").contains("&c=VISIONOS&");
+    }
+
+    /** Any status as NanoHTTPD wants it, also those its own list doesn't have (it drops the connection for null). */
+    static Response.IStatus statusOf(final int code) {
+        Response.Status known = Response.Status.lookup(code);
+        if (known != null) return known;
+        return new Response.IStatus() {
+            @Override public String getDescription() { return code + " Upstream"; }
+            @Override public int getRequestStatus() { return code; }
+        };
+    }
+
     @Override
     public Response serve(IHTTPSession session) {
         // The target URL travels base64'd in the path: /p/<base64url>?<query>
@@ -116,10 +137,12 @@ public class MediaProxy extends NanoHTTPD {
             String range = headers.get("range");
             if (range != null) connection.setRequestProperty("Range", range);
 
-            // The headers YouTube insists on, and that a page cannot set.
-            connection.setRequestProperty("Origin", YOUTUBE_ORIGIN);
-            connection.setRequestProperty("Referer", YOUTUBE_ORIGIN + "/");
-            connection.setRequestProperty("X-Origin", YOUTUBE_ORIGIN);
+            if (wantsYouTubeOrigin(url.getHost(), url.getQuery())) {
+                // The headers YouTube insists on, and that a page cannot set.
+                connection.setRequestProperty("Origin", YOUTUBE_ORIGIN);
+                connection.setRequestProperty("Referer", YOUTUBE_ORIGIN + "/");
+                connection.setRequestProperty("X-Origin", YOUTUBE_ORIGIN);
+            }
             connection.setRequestProperty("User-Agent",
                     "Mozilla/5.0 (Linux; Android 12) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36");
 
@@ -139,15 +162,16 @@ public class MediaProxy extends NanoHTTPD {
 
             int status = connection.getResponseCode();
             InputStream input = status >= 400 ? connection.getErrorStream() : connection.getInputStream();
-            if (input == null) {
-                return newFixedLengthResponse(Response.Status.NO_CONTENT, "text/plain", "");
-            }
-
             String contentType = connection.getContentType();
-            Response response = newChunkedResponse(
-                    Response.Status.lookup(status),
-                    contentType == null ? "application/octet-stream" : contentType,
-                    new BufferedInputStream(input, 64 * 1024));
+            // googlevideo refuses with an empty body, for which HttpURLConnection
+            // has no stream. The page has to see the refusal itself: the player
+            // answers a 403 with new URLs and anything vaguer by asking again.
+            Response response = input == null
+                    ? newFixedLengthResponse(statusOf(status), "text/plain", "")
+                    : newChunkedResponse(
+                            statusOf(status),
+                            contentType == null ? "application/octet-stream" : contentType,
+                            new BufferedInputStream(input, 64 * 1024));
 
             // Let the page read the answer: the proxy is same-origin to the app.
             response.addHeader("Access-Control-Allow-Origin", "*");
@@ -158,9 +182,14 @@ public class MediaProxy extends NanoHTTPD {
             String acceptRanges = connection.getHeaderField("Accept-Ranges");
             response.addHeader("Accept-Ranges", acceptRanges == null ? "bytes" : acceptRanges);
             String length = connection.getHeaderField("Content-Length");
-            if (length != null && contentRange == null) response.addHeader("Content-Length", length);
+            if (length != null && contentRange == null && input != null) response.addHeader("Content-Length", length);
+            String retryAfter = connection.getHeaderField("Retry-After");
+            if (retryAfter != null) response.addHeader("Retry-After", retryAfter);
             return response;
         } catch (Exception error) {
+            // YouTube couldn't be reached. Deliberately without the CORS header:
+            // the page then sees a failed request, as with no proxy in between,
+            // rather than an answer from YouTube that was never given.
             return newFixedLengthResponse(Response.Status.INTERNAL_ERROR, "text/plain", String.valueOf(error));
         }
     }

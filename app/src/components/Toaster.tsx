@@ -7,7 +7,7 @@ export function Toaster() {
   const dismiss = useToast((s) => s.dismiss);
   if (!current) return null;
   return createPortal(
-    <div className="pointer-events-none fixed inset-x-0 bottom-[96px] z-(--z-modal) flex justify-center px-4">
+    <div className="pointer-events-none fixed inset-x-0 bottom-[96px] z-(--z-modal) flex max-sm:bottom-[calc(var(--phone-dock-height)+12px)] justify-center px-4">
       <div
         key={current.id}
         role="status"

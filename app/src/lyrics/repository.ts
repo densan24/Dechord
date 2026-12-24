@@ -1,4 +1,5 @@
 import { isInstrumentalNotice, withBackgroundVocals, type LyricLine } from './model';
+import { creditOfSource, type LyricsCredit } from './credit';
 import { lyricsGet } from './http';
 import { parseSavedLyrics, type Parsed } from './parse';
 import * as providers from './providers';
@@ -46,6 +47,8 @@ export interface LyricsResult {
   rawFormat?: 'ttml' | 'lrc';
   wordSynced: boolean;
   synced: boolean;
+  /** Shown under the lyrics, where the provider asks for it. */
+  credit?: LyricsCredit;
 }
 
 /** One provider's part in a lookup, for the provider picker. */
@@ -53,6 +56,11 @@ export type SourceState = 'pending' | 'found' | 'missing';
 
 const IDENTIFY_TIMEOUT_MS = 2500;
 const CACHE_TTL_MS = 12 * 60 * 60_000;
+/**
+ * "Nobody has it" and "nobody could be reached" look the same from here (a
+ * provider answers with null either way), so a miss is only believed briefly.
+ */
+export const MISS_TTL_MS = 2 * 60_000;
 
 /** The recording behind a video id, once something worked it out (bounded, memory only). */
 const isrcs = new Map<string, string>();
@@ -70,6 +78,11 @@ export function forgetLyrics() {
   cache.clear();
 }
 
+// Capture: ahead of the lookups that start again on the same event (useLyrics).
+if (typeof window !== 'undefined') {
+  window.addEventListener('online', () => cache.forEach((entry, key) => entry.result ?? cache.delete(key)), { capture: true });
+}
+
 function toResult(source: LyricsResultSource, parsed: Parsed): LyricsResult {
   const lines = withBackgroundVocals(parsed.lines);
   const rawFormat: 'ttml' | 'lrc' = parsed.ttml !== null ? 'ttml' : 'lrc';
@@ -82,6 +95,7 @@ function toResult(source: LyricsResultSource, parsed: Parsed): LyricsResult {
     rawFormat,
     wordSynced: lines.some((l) => l.words.length),
     synced: lines.some((l) => l.timeMs > 0 || l.words.length),
+    ...(parsed.credit && { credit: parsed.credit }),
   };
 }
 
@@ -103,6 +117,7 @@ export function setPeerLyrics(peer: PeerLyrics | null) {
 
 /** A result built from lines another device already found and cleaned up. */
 export function sharedResult(source: LyricsSourceId, label: string, lines: LyricLine[]): LyricsResult {
+  const credit = creditOfSource(source);
   return {
     source,
     label,
@@ -110,6 +125,7 @@ export function sharedResult(source: LyricsSourceId, label: string, lines: Lyric
     ttml: writeTtml(lines),
     wordSynced: lines.some((l) => l.words.length),
     synced: lines.some((l) => l.timeMs > 0 || l.words.length),
+    ...(credit && { credit }),
   };
 }
 
@@ -142,7 +158,7 @@ export async function lookupLyrics(
   // preferSyllables picks a different winner from the same answers, so it is part of the key.
   const key = `${track.videoId}|${track.durationMs}|${track.title}|${track.artist}|${only ?? ''}|${savedPath ?? ''}|${sequence.join(',')}|${preferSyllables}`;
   const cached = cache.get(key);
-  if (cached && Date.now() - cached.at < CACHE_TTL_MS) return cached.result;
+  if (cached && Date.now() - cached.at < (cached.result ? CACHE_TTL_MS : MISS_TTL_MS)) return cached.result;
 
   const localLyrics = await lookupSavedLocalLyrics(track.videoId, savedPath);
   if (localLyrics) {

@@ -318,3 +318,24 @@ Deliver:
 **Immediate priorities:** (1) diagnose and fix the latest Android CI failure on the current PR head; (2) reconcile every master-handoff requirement against code and report implemented/partial/not implemented/blocked with evidence; (3) complete genuine Google OAuth/account integration and accurately document YouTube vs YouTube Music library/API limits; (4) validate playback/media controls/navigation on Android 12 OnePlus 7T and Windows with real YouTube playback; (5) produce verified installable Android and Windows release artifacts with a durable signing plan. TypeScript full type-check must pass without suppressing or weakening errors.
 
 **Evidence discipline:** attach commit SHA, exact workflow run, test scope, and artifact provenance to every status claim. Separate automated tests, emulator tests, actual-device tests, and user acceptance. A passing workflow is not proof of real-service playback or device acceptance.
+
+## 15. Requirement status (PR #17)
+
+Against `ARENA_DECHORD_MASTER_HANDOFF.md`. **Nothing here has been seen on Danny's phone or PC, and no real YouTube song has played in any test**: YouTube refuses GitHub's runners, so songs came from a stand-in. "Emulator" is Android 14 and 16, never Android 12. Results for the newest commit are in the pull request's last review request.
+
+| Requirement | State | Evidence | Still open |
+|---|---|---|---|
+| §1 Android media controls | Implemented | Cause found: the listener was never registered in a WebView. Emulator: every button from the shade, over another app, the lock screen and a headset with the screen off. | Each button on the OnePlus 7T, also with the panel fully down and after a long pause. |
+| §2 Google sign-in, YouTube library | Built, **blocked** | Emulator: the button reaches Google's own screen. The rest was tried with a stand-in for Google. | A Google Cloud project and the signing key, both Danny's (`docs/google-sign-in.md`, `docs/android-signing.md`). Then a real sign-in, restart and sign-out. |
+| §3 Playback reliability | Implemented | Recovery at the same second, replay, rapid changes, queue ends, lost connection: automated tests. A new wallpaper, font size, display size or navigation mode ended the song in the Android app; it no longer should, and the `Devices` workflow tries each while a song plays. Windows app and emulators: songs play past the minute at which the stand-in cuts them. | Ten real songs past 70 seconds on Danny's PC, with the Debug log if one stops. The cause of his stops is likely, not confirmed. |
+| §4 Player, queue | Implemented | Automated tests; what exists and what doesn't is in `docs/player-parity.md`. | Output device selection with real headphones on a PC. Equalizer and skip silence don't exist. |
+| §5 Lyrics | Implemented, 10 of 11 providers | Fallback order, credits and waiting when told to: automated tests. What each provider answers and asks: `docs/lyrics.md`. | YouTube Music lyrics need `music.youtube.com` (§7). Genius's terms forbid automated collection: Danny's call. |
+| §6 Phone navigation | Implemented | Emulator: every destination by touch, with gestures and with three buttons. | A look on the OnePlus 7T. |
+| §7 Settings covered by the player | Implemented | Settings moved to the top bar. Emulator: nothing covers it and a finger opens it, with gestures and with three buttons. | The same. |
+| §8 YouTube, YouTube Music, playback | Documented | `docs/google-sign-in.md`: YouTube's API gives playlists, likes and subscriptions, not the YouTube Music library. | YouTube's API policies don't allow an app that plays in the background or downloads. Danny's decision, in the same document. |
+| §9 TypeScript, tests | Passing | `Checks` on the pull request: typecheck of all packages, unit tests. | — |
+| §10 Android and Windows builds | Partial | APK and Windows installer built, installed and used by the `Devices` workflow. | The APK carries a key made afresh in each run until Danny's exists, so a new build can't be installed over an old one, and removing the app deletes the library on the phone. The Windows installer is unsigned. |
+
+**Decisions waiting for Danny:** the Google Cloud project and signing key; whether to use YouTube's API at all; Genius; when to merge. Issues #15 and #16 stay open until he has checked the phone.
+
+**Devices workflow.** `devices.yml` installs the built apps on Windows and Android and uses them. It is not a required check. `docs/youtube-playback.md`, "Checking a build on a real system", has the command for a real connection.

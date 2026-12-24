@@ -17,6 +17,10 @@ Prompt §5.3. There's no login screen: Dechord uses the YouTube session the brow
    - fetches with `credentials: 'include'`, so the browser attaches the cookies itself. A session rule for the extension's own requests (tabId −1) sets the YouTube Origin and Referer the signature was computed for.
 4. `onBehalfOfUser` isn't sent. The desktop app found a stale `dataSyncId` answered 400 on every request, and `X-Goog-AuthUser` plus `X-Goog-PageId` already pick the identity.
 
+## In the Android app
+
+There is no extension in the app and a WebView has no Google session, so `useYtAuth()` is `unavailable` there and nothing in this file applies. The app signs in through Google Play services instead, for the account's playlists, likes and subscriptions only: [google-sign-in.md](google-sign-in.md).
+
 ## Accounts and channels
 
 - **Logins:** a browser can hold up to ten Google logins, addressed by `X-Goog-AuthUser`, and the live ones needn't be contiguous. In the user's Chrome, 1, 2 and 4 were signed in and 0 and 3 had expired (`account_menu` answers 403 for those). So every index from 0 to 9 is tried, and a login counts only when `account_menu` returns an account header. `accounts_list` alone isn't trusted: it answers even for an expired index, with another login's channels. Taking that at face value made Dechord act as dead login 0, so everything came back signed out.

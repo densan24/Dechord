@@ -6,6 +6,7 @@ import { fetchTrackLinks } from '@/data/music/api';
 import type { Track } from '@/data/music/types';
 import { desktop } from '@/desktop';
 import { queryClient } from '@/lib/queryClient';
+import { writeCredit } from '@/lyrics/credit';
 import { writeLrc } from '@/lyrics/lrc';
 import { lookupLyrics, type LyricsResult } from '@/lyrics/repository';
 import { useLyricsUi } from '@/lyrics/useLyrics';
@@ -465,7 +466,7 @@ async function saveResolvedLyrics(
     const content = useTtml ? lyrics.ttml : (lyrics.lrc ?? writeLrc(lyrics.lines));
     if (!content.trim()) return null;
     const baseName = baseNameOfPath(savedPath, fallbackName);
-    const lyricsPath = await saveLyrics(baseName, ext, content);
+    const lyricsPath = await saveLyrics(baseName, ext, writeCredit(ext, content, lyrics.credit));
     if (lyricsPath) {
       trackLog.i(`download: saved lyrics (${lyrics.label}, .${ext})`, track.videoId);
       return ext;

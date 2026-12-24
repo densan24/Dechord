@@ -1,6 +1,7 @@
 import { SiDiscord, SiSpotify, SiYoutubemusic } from 'react-icons/si';
 import { MdOutlineExtension } from 'react-icons/md';
 import { History, Sparkles } from 'lucide-react';
+import { GoogleAccountSettings } from '@/account/GoogleAccountControls';
 import { config } from '@/config';
 import { PageHeader } from '@/components/PageHeader';
 import { PrefetchLink } from '@/components/PrefetchLink';
@@ -16,9 +17,7 @@ import { settingsUi } from './settingsStyles';
 
 function youtubeText(auth: ReturnType<typeof useYtAuth>): string {
   if (auth.state === 'checking') return 'Checking…';
-  // The app plays through its own proxy — sign-in is the only extension part,
-  // so inside the shell the row reports playback, never an install prompt.
-  if (auth.state === 'unavailable') return config.native ? 'Playback ready · not signed in' : 'Needs the extension';
+  if (auth.state === 'unavailable') return 'Needs the extension';
   const { browserSignedIn, connected, active } = auth.auth;
   if (!browserSignedIn) return 'Not signed in';
   if (!connected) return 'Disconnected';
@@ -49,12 +48,15 @@ export default function AccountSettingsPage() {
     <div className={settingsUi.centered}>
       <PageHeader title="Account & Integrations" back fallback="/settings" />
       <div className={settingsUi.body}>
-        <section className={settingsUi.group}>
-          <div className={settingsUi.integration}>
-            <Glyph Icon={SiYoutubemusic} color="#ffffff" ink="#ff0033" />
-            <span className={settingsUi.integrationName}>YouTube</span>
-            <span className={settingsUi.value}>{youtubeText(yt)}</span>
-          </div>
+        {config.native && <GoogleAccountSettings />}
+        <section className={`${settingsUi.group} ${config.native ? 'mt-5' : ''}`}>
+          {!config.native && (
+            <div className={settingsUi.integration}>
+              <Glyph Icon={SiYoutubemusic} color="#ffffff" ink="#ff0033" />
+              <span className={settingsUi.integrationName}>YouTube</span>
+              <span className={settingsUi.value}>{youtubeText(yt)}</span>
+            </div>
+          )}
           <div className={settingsUi.integration}>
             <Glyph Icon={SiSpotify} color="#1ed760" />
             <span className={settingsUi.integrationName}>Spotify</span>
@@ -76,6 +78,12 @@ export default function AccountSettingsPage() {
             />
           )}
         </section>
+        {config.native && (
+          <p className={settingsUi.footer}>
+            Spotify needs a signed-in browser session, which an Android app can’t use, so its playlists are read in the browser and
+            desktop versions only.
+          </p>
+        )}
         <section className={`${settingsUi.group} mt-3 empty:hidden`}>
           {/* The store writes local history only (historyReporting); the old
               copy promised YouTube-side stats that no longer exist. */}
@@ -87,7 +95,7 @@ export default function AccountSettingsPage() {
             onChange={setShareHistory}
           />
           {/* With the account because it's a claim about the account: only a signed-in Premium session is offered the higher Opus rung. */}
-          {signedIn && (
+          {signedIn && !config.native && (
             <Toggle
               label="YouTube Premium Audio"
               detail="I have Premium: stream the higher-quality ~256 kbps Opus instead of the standard 160 kbps. Applies from the next song."

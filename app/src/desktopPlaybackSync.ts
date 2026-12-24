@@ -522,7 +522,7 @@ export function useDesktopPlaybackSync(onNavigate?: (to: string) => void): void 
         const previousLike = queryClient.getQueryData<LikeStatus>(likeKey(videoId));
         const nextLiked = previousLike !== 'LIKE';
         queryClient.setQueryData<LikeStatus>(likeKey(videoId), nextLiked ? 'LIKE' : 'INDIFFERENT');
-        void setTrackLiked(videoId, nextLiked)
+        void setTrackLiked(videoId, nextLiked, trackFromNowPlaying())
           .catch(() => {
             queryClient.setQueryData(likeKey(videoId), previousLike);
           })
@@ -615,7 +615,8 @@ export function useDesktopPlaybackSync(onNavigate?: (to: string) => void): void 
 
       if (request.type === 'addToPlaylist') {
         try {
-          await addToPlaylist(request.playlistId, videoId);
+          const track = trackFromNowPlaying();
+          await addToPlaylist(request.playlistId, videoId, track ? [track] : undefined);
           void queryClient.invalidateQueries({ queryKey: ['music', 'playlist', request.playlistId] });
           void queryClient.invalidateQueries({
             queryKey: ['music', 'playlist', `VL${request.playlistId.replace(/^VL/, '')}`],

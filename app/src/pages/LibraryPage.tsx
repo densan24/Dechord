@@ -1,12 +1,14 @@
+import { Plus } from 'lucide-react';
 import { useEffect, useRef } from 'react';
 import { Navigate, useParams } from 'react-router';
 import { PageHeader } from '@/components/PageHeader';
 import { CircleLockup, SquareLockup, VideoLockup } from '@/components/music/Lockups';
 import { EmptyState, LoadError, LoadMoreError, NeedsExtension } from '@/components/music/States';
 import { TrackList } from '@/components/music/TrackList';
-import { isLibrarySection, LIBRARY_SECTIONS } from '@/data/music/library';
+import { isLibrarySection, LIBRARY_SECTIONS, type LibrarySection } from '@/data/music/library';
 import { useLibrary, useSignedIn, useYouTubeReady } from '@/data/music/queries';
 import { useYtAuth } from '@/extension/useYtAuth';
+import { openNewPlaylist } from '@/shell/PlaylistDialog';
 import { PlainSkeleton } from '@/skeletons/PageSkeletons';
 import { seeAllGrid, seeAllTracks } from './pageStyles';
 
@@ -24,6 +26,16 @@ function useLoadMore(onVisible: (() => void) | null) {
   }, [onVisible]);
   return target;
 }
+
+/** What each empty section is waiting for. */
+const EMPTY: Record<LibrarySection, string> = {
+  recent: 'Songs you play show up here.',
+  artists: 'Artists of the songs you like and play show up here.',
+  albums: 'Open an album or playlist and press + to keep it here.',
+  songs: 'Press the star on a song to keep it here.',
+  'made-for-you': 'Play or like a few songs first: the mixes are built from their artists.',
+  playlists: 'Make one here, or from any song’s menu with Add to playlist.',
+};
 
 /** A library section (prompt §5.3): Recently Played, Artists, Albums, Songs, Made for You, All Playlists. */
 export default function LibraryPage() {
@@ -60,7 +72,18 @@ export default function LibraryPage() {
   return (
     <>
       <PageHeader title={title} />
-      {!grid.length && !tracks.length && <EmptyState title="Nothing here yet" />}
+      {section === 'playlists' && (
+        <div className="mx-(--body-gutter) mt-4">
+          <button
+            className="inline-flex h-9 items-center gap-1.5 rounded-pill bg-quinary px-4 type-body-emphasized text-primary hover:bg-quaternary"
+            onClick={() => openNewPlaylist()}
+          >
+            <Plus size={16} strokeWidth={2.4} />
+            New Playlist
+          </button>
+        </div>
+      )}
+      {!grid.length && !tracks.length && <EmptyState title="Nothing here yet" detail={EMPTY[section]} />}
       {grid.length > 0 && (
         <ul className={seeAllGrid} data-wide={grid.every((i) => i.wide) || undefined}>
           {grid.map((item, i) => (

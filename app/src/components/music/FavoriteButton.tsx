@@ -1,18 +1,17 @@
 import { StarFilledIcon, StarIcon } from '@/components/icons/Transport';
 import { useLikeStatus, useSetLiked, useSignedIn } from '@/data/music/queries';
+import type { Track } from '@/data/music/types';
 
 interface FavoriteButtonProps {
   videoId: string | null;
+  /** The song itself: what Liked Songs will show for it. */
+  track?: Track | null;
   className?: string;
   size?: number;
 }
 
-/**
- * Apple's Favorite star, backed by YouTube Music's like (a liked song joins
- * Liked Music). Only shown signed in; the state is read from the track's
- * watch page, as YouTube's own player reads it.
- */
-export function FavoriteButton({ videoId, className, size = 18 }: FavoriteButtonProps) {
+/** Apple's Favorite star: a liked song joins Liked Songs, on this device. */
+export function FavoriteButton({ videoId, track, className, size = 18 }: FavoriteButtonProps) {
   const signedIn = useSignedIn();
   const status = useLikeStatus(videoId);
   const setLiked = useSetLiked();
@@ -26,7 +25,7 @@ export function FavoriteButton({ videoId, className, size = 18 }: FavoriteButton
       disabled={status.isPending}
       onClick={(event) => {
         event.stopPropagation();
-        setLiked.mutate({ videoId, liked: !liked });
+        setLiked.mutate({ videoId, liked: !liked, track });
       }}
     >
       {liked ? <StarFilledIcon size={size} /> : <StarIcon size={size} />}

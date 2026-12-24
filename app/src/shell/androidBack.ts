@@ -8,8 +8,8 @@ const OVERLAYS = '[role="menu"], [role="dialog"]:not([data-full-screen]), [role=
  * Android's Back, offered to the page before history (MainActivity calls
  * window.__dechordBack, as BitChord's PlayerBackHandler does): closes what is
  * on top (a menu or dialog, then the player's lyrics or queue, the player, the
- * side panel, the drawer) and returns false once nothing is open, so history
- * moves or the app goes to the background.
+ * side panel) and returns false once nothing is open, so history moves or the
+ * app goes to the background.
  */
 export function handleBack(): boolean {
   const overlay = [...document.querySelectorAll(OVERLAYS)].at(-1);
@@ -26,10 +26,6 @@ export function handleBack(): boolean {
   }
   if (ui.sidePanel) {
     ui.closeSidePanel();
-    return true;
-  }
-  if (ui.drawerOpen) {
-    ui.setDrawerOpen(false);
     return true;
   }
   return false;

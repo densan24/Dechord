@@ -50,6 +50,16 @@ describe('installNativeShell', () => {
     expect(window.fetch).toBe(originalFetch);
   });
 
+  it('gives up on a phone that never answers, so the app is drawn all the same', async () => {
+    vi.useFakeTimers();
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    Object.assign(window, { Capacitor: { Plugins: { DechordProxy: { base: () => new Promise(() => undefined) } } } });
+    const shell = installNativeShell();
+    await vi.advanceTimersByTimeAsync(60_000);
+    vi.useRealTimers();
+    await expect(shell).resolves.toBeNull();
+  });
+
   it('leaves the flag unset when the proxy base cannot be resolved', async () => {
     Object.assign(window, {
       Capacitor: { Plugins: { DechordProxy: { base: vi.fn().mockRejectedValue(new Error('proxy down')) } } },
@@ -79,16 +89,25 @@ describe('installNativeShell', () => {
       return realOpen.apply(this, [method, url, ...rest] as Parameters<typeof realOpen>);
     };
 
+    // The first answer is lost, as after a reload; the app asks again.
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const base = vi
+      .fn()
+      .mockReturnValueOnce(new Promise(() => undefined))
+      .mockResolvedValue({ base: BASE });
     Object.assign(window, {
-      Capacitor: { Plugins: { DechordProxy: { base: vi.fn().mockResolvedValue({ base: BASE }) } } },
+      Capacitor: { Plugins: { DechordProxy: { base } } },
     });
     const origFetch = vi.fn(async (_url: RequestInfo | URL, _init?: RequestInit) => new Response('{}'));
     window.fetch = origFetch as unknown as typeof fetch;
 
     const shell = await installNativeShell();
+    expect(base).toHaveBeenCalledTimes(2);
     expect(shell?.proxyBase).toBe(BASE);
     expect(win.dechordNative).toBe(true);
     expect(config.native).toBe(true);
+    // What only a hover shows elsewhere (global.css, pointer-coarse).
+    expect(document.documentElement.dataset.touch).toBe('');
 
     // Proxied host: the origin+path rides in /p/<base64url>, the query
     // outside it — exactly what MediaProxy's serve() decodes.

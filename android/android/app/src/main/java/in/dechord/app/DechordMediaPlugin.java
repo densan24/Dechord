@@ -37,6 +37,7 @@ public class DechordMediaPlugin extends Plugin {
 
     private ContentObserver volumeObserver;
     private int lastVolume = -1;
+    private PlaybackService.ActionListener actions;
 
     @Override
     public void load() {
@@ -53,12 +54,14 @@ public class DechordMediaPlugin extends Plugin {
         };
         getContext().getContentResolver().registerContentObserver(Settings.System.CONTENT_URI, true, volumeObserver);
 
-        PlaybackService.setListener((action, seekSeconds) -> {
+        actions = (action, seekSeconds) -> {
             JSObject event = new JSObject();
             event.put("action", action);
             event.put("seekSec", seekSeconds);
-            notifyListeners("mediaAction", event, true);
-        });
+            // Not kept for later: a press nobody heard must not go off when the page next loads.
+            notifyListeners("mediaAction", event);
+        };
+        PlaybackService.setListener(actions);
     }
 
     @PluginMethod
@@ -116,6 +119,9 @@ public class DechordMediaPlugin extends Plugin {
     protected void handleOnDestroy() {
         if (volumeObserver != null) getContext().getContentResolver().unregisterContentObserver(volumeObserver);
         volumeObserver = null;
+        // The page is gone, and the music with it: no card whose buttons do nothing.
+        PlaybackService.removeListener(actions);
+        PlaybackService.clear(getContext());
     }
 
     private AudioManager audioManager() {

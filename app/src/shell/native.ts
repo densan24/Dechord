@@ -13,6 +13,8 @@
  * function returns at once and changes nothing.
  */
 
+import { trackLog } from '@/playback/trackLog';
+
 /** Hosts whose requests go through the phone's proxy. */
 const PROXIED = [/\.googlevideo\.com$/, /(^|\.)youtube\.com$/, /\.ytimg\.com$/, /\.ggpht\.com$/, /\.googleusercontent\.com$/];
 
@@ -105,23 +107,50 @@ function patchXhr() {
   } as typeof XMLHttpRequest.prototype.open;
 }
 
+/** How long the phone gets to answer before it is asked again, and how often it is asked. */
+const ANSWER_MS = 1000;
+const ASKS = 15;
+
+/**
+ * Where the proxy is, or null without a shell. Nothing is drawn before this is
+ * known, so it must not hang on a lost answer: Capacitor passes a page's first
+ * call to its worker before it notes that this is the page to answer
+ * (MessageHandler.java), and after a reload a quick answer goes to the page
+ * before it. By the second call it knows.
+ */
+function askForProxy(): Promise<string | null> {
+  return new Promise((resolve) => {
+    let asks = 0;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const done = (base: string | null) => {
+      clearTimeout(timer);
+      resolve(base);
+    };
+    const ask = () => {
+      if (asks === ASKS) return done(null);
+      asks++;
+      const answer = nativeCall<{ base: string }>('DechordProxy', 'base');
+      if (!answer) return done(null);
+      if (asks > 1) trackLog.w(`the phone did not answer; asking again (${asks})`);
+      timer = setTimeout(ask, ANSWER_MS);
+      // No proxy: the app still browses; some playback may be refused.
+      answer.then(({ base }) => done(base || null), () => done(null));
+    };
+    ask();
+  });
+}
+
 /**
  * Runs before the app mounts. Returns the shell (or null), and patches the
  * network stack only when a shell answered.
  */
 export async function installNativeShell(): Promise<NativeShell | null> {
-  const pending = nativeCall<{ base: string }>('DechordProxy', 'base');
-  if (!pending) return null;
-  try {
-    const { base } = await pending;
-    if (!base) return null;
-    shell = { proxyBase: base };
-    (window as { dechordNative?: boolean }).dechordNative = true;
-    patchFetch();
-    patchXhr();
-    return shell;
-  } catch {
-    // No proxy: the app still browses; some playback may be refused.
-    return null;
-  }
+  const base = await askForProxy();
+  if (!base) return null;
+  shell = { proxyBase: base };
+  (window as { dechordNative?: boolean }).dechordNative = true;
+  document.documentElement.dataset.touch = '';
+  patchFetch();
+  patchXhr();
+  return shell;
 }

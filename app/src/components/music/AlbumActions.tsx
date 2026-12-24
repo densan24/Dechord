@@ -170,20 +170,20 @@ function AlbumMenuItems({
   const [view, setView] = useState<'main' | 'playlists'>('main');
   const signedIn = useSignedIn();
 
-  const addableIds = useMemo(
-    () => playableTracks.map((t) => t.videoId).filter((id) => id && !id.startsWith('src:')),
+  const addable = useMemo(
+    () => playableTracks.filter((t) => t.videoId && !t.videoId.startsWith('src:')),
     [playableTracks],
   );
 
   if (view === 'playlists') {
-    return <PlaylistChoices videoId={addableIds} onDone={onClose} onBack={() => setView('main')} />;
+    return <PlaylistChoices tracks={addable} onDone={onClose} onBack={() => setView('main')} />;
   }
 
   const { playNext, addToQueue } = usePlayer.getState();
 
   return (
     <>
-      {signedIn && addableIds.length > 0 && (
+      {signedIn && addable.length > 0 && (
         <>
           <MenuItem
             icon={<AddToPlaylistIcon size={17} />}

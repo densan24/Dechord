@@ -43,7 +43,8 @@ const secondary = `${cell} pe-2.5 max-md:hidden`;
 const tertiary = `${cell} pe-4 max-md:hidden`;
 // A row from another catalogue with no YouTube Music song (yet) is dimmed.
 const dimmed = 'group-data-unavailable/row:opacity-45';
-const link = 'text-inherit hover:underline group-data-current/row:text-primary';
+/** Too small for a finger, which would open a page when it meant to play the row; the ⋯ menu leads there too. */
+const link = 'text-inherit hover:underline group-data-current/row:text-primary pointer-coarse:pointer-events-none';
 
 /**
  * A hairline on top of every row, hidden on hover and around the playing row;
@@ -109,6 +110,8 @@ function Row({ track, variant, position, fallbackArtwork, fallbackArtists, sourc
   const togglePlay = usePlayer((s) => s.togglePlay);
   const unavailable = track.unavailable;
   const onPlay = () => (unavailable ? undefined : current ? togglePlay() : onPlayRow());
+  // A finger plays a row with one tap anywhere on it, as in the phone apps; a mouse still takes two clicks.
+  const touched = useRef(false);
 
   return (
     <div
@@ -117,7 +120,11 @@ function Row({ track, variant, position, fallbackArtwork, fallbackArtists, sourc
       data-current={current || undefined}
       data-unavailable={unavailable}
       title={unavailable === 'matching' ? 'Looking for this on YouTube Music…' : unavailable === 'missing' ? 'Not found on YouTube Music' : undefined}
-      onDoubleClick={onPlay}
+      onPointerDown={(event) => (touched.current = event.pointerType === 'touch')}
+      onClick={(event) => {
+        if (touched.current && event.detail < 2 && !(event.target as Element).closest('a, button')) onPlay();
+      }}
+      onDoubleClick={() => !touched.current && onPlay()}
     >
       <div className={`${cell} gap-3`}>
         <div className={`relative grid w-10 shrink-0 place-items-center ${variant === 'playlist' ? ' ms-[7px]' : ''}`}>
@@ -159,8 +166,9 @@ function Row({ track, variant, position, fallbackArtwork, fallbackArtists, sourc
             <span className="truncate type-body text-primary">{track.title}</span>
             {track.explicit && <ExplicitBadge />}
           </div>
-          {variant === 'album' && track.artists.length > 0 && (
-            <div className="truncate type-callout">
+          {/* A playlist has a column for the artist, except on a phone. */}
+          {track.artists.length > 0 && (
+            <div className={`truncate type-callout ${variant === 'playlist' ? 'md:hidden' : ''}`}>
               <Artists artists={track.artists} />
             </div>
           )}
@@ -188,15 +196,15 @@ function Row({ track, variant, position, fallbackArtwork, fallbackArtists, sourc
         </>
       )}
       <div className={`${cell} ${time[variant]} ${dimmed}`}>
-        {/* The ⋯ button (TrackMenu) takes the time's place on hover, as Apple's rows do. */}
-        <span className={unavailable ? undefined : 'group-focus-within/row:invisible group-hover/row:invisible group-has-[[data-open]]/row:invisible'}>
+        {/* The ⋯ button (TrackMenu) takes the time's place on hover, as Apple's rows do. A finger can't hover, so there it always has it. */}
+        <span className={unavailable ? undefined : 'group-focus-within/row:invisible group-hover/row:invisible group-has-[[data-open]]/row:invisible pointer-coarse:invisible'}>
           {unavailable === 'missing' ? 'Not found' : formatDuration(track.durationSec)}
         </span>
         {!unavailable && (
           <TrackMenu
             track={prepareTrack(track, { fallbackArtwork, fallbackArtists, source })}
             source={source}
-            className="absolute end-2.5 hidden size-7 place-items-center rounded-full text-key group-focus-within/row:grid group-hover/row:grid hover:bg-quinary data-open:grid"
+            className="absolute end-2.5 hidden size-7 place-items-center rounded-full text-key group-focus-within/row:grid group-hover/row:grid hover:bg-quinary data-open:grid pointer-coarse:grid pointer-coarse:after:absolute pointer-coarse:after:-inset-2"
           />
         )}
       </div>

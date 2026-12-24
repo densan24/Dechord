@@ -14,6 +14,8 @@ import { useYtAuth, ytAuthSnapshot } from '@/extension/useYtAuth';
 import { queryClient } from '@/lib/queryClient';
 import {
   addToPlaylist,
+  createPlaylist,
+  deletePlaylist,
   fetchAlbum,
   fetchArtist,
   fetchBrowse,
@@ -27,6 +29,9 @@ import {
   fetchPlaylistOptions,
   fetchSearch,
   fetchSuggestions,
+  localPlaylistId,
+  localPlaylistPage,
+  renamePlaylist,
   setListSaved,
   setTrackLiked,
   setTrackDisliked,
@@ -36,7 +41,8 @@ import {
   type Paged,
 } from './api';
 import { isLibrarySection, LIKED_MUSIC_PLAYLIST, type LibrarySection } from './library';
-import type { AlbumPage, BrowseLink, BrowsePage, HeaderInfo, PlaylistPage, Shelf, Track } from './types';
+import { onLibraryChange } from './local';
+import type { AlbumPage, BrowseLink, BrowsePage, HeaderInfo, MusicItem, PlaylistPage, Shelf, Track } from './types';
 
 // TanStack Query for every browse request (prompt §1: caching, dedupe,
 // retries). YouTube requests need the extension, so every query waits for it;
@@ -138,7 +144,8 @@ export function useHome() {
 }
 export function usePlaylist(id: string) {
   const { ready } = useYouTubeReady();
-  return useInfiniteQuery({ ...playlistQuery(id), enabled: ready });
+  // A playlist on this device needs nothing from YouTube to open.
+  return useInfiniteQuery({ ...playlistQuery(id), enabled: ready || localPlaylistId(id) !== null });
 }
 
 /** Typeahead: debounced, and anonymous like the app's (Innertube.searchTypeahead). */
@@ -187,6 +194,22 @@ export function prefetchPageData(pathname: string): void {
 export function useSignedIn(): boolean {
   return true;
 }
+
+/**
+ * Every list drawn from the library is read again when the library changes,
+ * whoever changed it: a menu, the player recording a play, another device.
+ * Made for You is left out: it is made of searches, and a song that starts
+ * shouldn't repeat them.
+ */
+onLibraryChange(() => {
+  void queryClient.invalidateQueries({
+    predicate: ({ queryKey: [area, kind, name] }) =>
+      area === 'music' &&
+      ((kind === 'library' && name !== 'made-for-you') ||
+        kind === 'playlist-options' ||
+        (kind === 'playlist' && typeof name === 'string' && localPlaylistId(name) !== null)),
+  });
+});
 
 type LibraryPageParam = (() => Promise<Paged<BrowsePage>>) | null;
 export const libraryQuery = (section: LibrarySection) =>
@@ -245,19 +268,18 @@ function refreshLikedLists() {
   void queryClient.invalidateQueries({ queryKey: ['music', 'playlist', `VL${LIKED_MUSIC_PLAYLIST}`] });
 }
 
-/**
- * A like made on another device that already told YouTube: repaint the star
- * and the liked lists here without rating again.
- */
+/** A like made on another device: kept here too, and not passed back to it. */
 export function applyRemoteLike(videoId: string, liked: boolean) {
   queryClient.setQueryData<LikeStatus>(likeKey(videoId), liked ? 'LIKE' : 'INDIFFERENT');
+  void setTrackLiked(videoId, liked);
   refreshLikedLists();
 }
 
-/** Like or unlike, shown at once and put back if YouTube refuses. */
+/** Like or unlike, shown at once and put back if that fails. [track] is the song as the library will show it. */
 export function useSetLiked() {
   return useMutation({
-    mutationFn: ({ videoId, liked }: { videoId: string; liked: boolean }) => setTrackLiked(videoId, liked),
+    mutationFn: ({ videoId, liked, track }: { videoId: string; liked: boolean; track?: Track | null }) =>
+      setTrackLiked(videoId, liked, track),
     onMutate: ({ videoId, liked }) => {
       const previous = queryClient.getQueryData<LikeStatus>(likeKey(videoId));
       queryClient.setQueryData<LikeStatus>(likeKey(videoId), liked ? 'LIKE' : 'INDIFFERENT');
@@ -272,10 +294,11 @@ export function useSetLiked() {
   });
 }
 
-/** Dislike or take it back, shown at once and put back if YouTube refuses. */
+/** Dislike or take it back, shown at once and put back if that fails. */
 export function useSetDisliked() {
   return useMutation({
-    mutationFn: ({ videoId, disliked }: { videoId: string; disliked: boolean }) => setTrackDisliked(videoId, disliked),
+    mutationFn: ({ videoId, disliked, track }: { videoId: string; disliked: boolean; track?: Track | null }) =>
+      setTrackDisliked(videoId, disliked, track),
     onMutate: ({ videoId, disliked }) => {
       const previous = queryClient.getQueryData<LikeStatus>(likeKey(videoId));
       queryClient.setQueryData<LikeStatus>(likeKey(videoId), disliked ? 'DISLIKE' : 'INDIFFERENT');
@@ -325,7 +348,8 @@ function markSaved(playlistId: string, saved: boolean) {
 /** "Add to Library" on an album or playlist header. */
 export function useSetListSaved() {
   return useMutation({
-    mutationFn: ({ playlistId, saved }: { playlistId: string; saved: boolean }) => setListSaved(playlistId, saved),
+    mutationFn: ({ playlistId, saved, card }: { playlistId: string; saved: boolean; card?: MusicItem }) =>
+      setListSaved(playlistId, saved, card),
     onMutate: ({ playlistId, saved }) => markSaved(playlistId, saved),
     onError: (_error, { playlistId, saved }) => markSaved(playlistId, !saved),
     onSettled: () => {
@@ -346,11 +370,40 @@ export function usePlaylistOptions(videoId: string, enabled: boolean) {
 
 export function useAddToPlaylist() {
   return useMutation({
-    mutationFn: ({ playlistId, videoId }: { playlistId: string; videoId: string | string[] }) =>
-      addToPlaylist(playlistId, videoId),
+    mutationFn: ({ playlistId, tracks }: { playlistId: string; tracks: Track[] }) =>
+      addToPlaylist(
+        playlistId,
+        tracks.map((track) => track.videoId),
+        tracks,
+      ),
     onSettled: (_data, _error, { playlistId }) => {
       void queryClient.invalidateQueries({ queryKey: ['music', 'playlist', playlistId] });
       void queryClient.invalidateQueries({ queryKey: ['music', 'playlist', `VL${playlistId.replace(/^VL/, '')}`] });
     },
   });
+}
+
+/** A new playlist on this device, with [tracks] already in it; answers with its page's id. */
+export function useCreatePlaylist() {
+  return useMutation({
+    mutationFn: async ({ title, tracks }: { title: string; tracks: Track[] }) =>
+      localPlaylistPage(
+        await createPlaylist(
+          title,
+          tracks.map((track) => track.videoId),
+          '',
+          tracks,
+        ),
+      ),
+  });
+}
+
+export function useRenamePlaylist() {
+  return useMutation({
+    mutationFn: ({ playlistId, title }: { playlistId: string; title: string }) => renamePlaylist(playlistId, title),
+  });
+}
+
+export function useDeletePlaylist() {
+  return useMutation({ mutationFn: ({ playlistId }: { playlistId: string }) => deletePlaylist(playlistId) });
 }

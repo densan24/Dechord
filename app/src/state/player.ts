@@ -29,9 +29,11 @@ import { getExclusiveFallbackReason } from '@/playback/exclusiveTransport';
 import { toast } from '@/state/toast';
 import { equalPowerCrossfade } from '@/playback/equalPowerFade';
 import { hasLocalDownload } from '@/playback/downloadedStore';
+import { routeOutput } from '@/playback/outputDevice';
 import { useKaraoke } from '@/playback/karaoke/store';
 import { trackLog } from '@/playback/trackLog';
-import { onNativeMediaAction, reportNativeMedia } from '@/shell/nativeMedia';
+import { onNativeMediaAction, reportNativeMedia, type NativeMediaAction } from '@/shell/nativeMedia';
+import { retryDelaySec } from '@/playback/youtube/streamHealth';
 import type { LoadedTrack, SourceMergeResult, StreamStats, TrackMeta, YouTubeEngine } from '@/playback/youtube/engine';
 import type { AutomixGraph, AutoDJSnapshot } from '@/playback/automix';
 
@@ -275,7 +277,9 @@ export function getPlayhead(): { sec: number; paused: boolean } | null {
   if (r) return r.playhead();
   const front = decks?.[active] ?? null;
   const audio = front?.audio ?? null;
-  const { mixing, nowPlaying } = usePlayer.getState();
+  const { mixing, nowPlaying, status } = usePlayer.getState();
+  // A stream that gave out left its deck empty: the place it stopped, not 0:00.
+  if (status === 'error' && nowPlaying && restoredPositionSec !== null) return { sec: restoredPositionSec, paused: true };
   if (mixing && graph && nowPlaying) {
     const sec = graph.dj.mixPlayhead(nowPlaying.videoId);
     if (sec !== null) return { sec, paused: false };
@@ -283,6 +287,9 @@ export function getPlayhead(): { sec: number; paused: boolean } | null {
   if (front?.engine.isExclusiveActive() && (!prefetching || prefetching.startPlay)) {
     return { sec: front.engine.currentTimeSec(), paused: front.engine.isPaused() };
   }
+  // Moving to another stream, its element is empty for a moment.
+  const between = front?.engine.betweenStreams();
+  if (between) return { sec: between.sec, paused: !between.play };
   // Karaoke's cut holds the sound back a fixed amount: the lyrics follow what is heard.
   if (audio && (!prefetching || prefetching.startPlay)) {
     return { sec: Math.max(0, audio.currentTime - useKaraoke.getState().latencySec), paused: audio.paused };
@@ -388,9 +395,15 @@ function getDecks(): Promise<Deck[]> {
       audio.crossOrigin = 'anonymous';
       const engine = new YouTubeEngine(audio);
       const deck: Deck = { engine, audio, gain: 1 };
-      engine.onFatal = (videoId, message) => {
-        if (decks?.[active] !== deck) return;
-        trackLog.e(`stopped: ${message}`, videoId);
+      engine.onFatal = (videoId, message, _permanent, atSec) => {
+        if (decks?.[active] !== deck) {
+          // The track read ahead on the spare deck died there: it is loaded afresh when its turn comes.
+          if (nextPrefetch?.videoId === videoId) cancelNextPrefetch(false);
+          return;
+        }
+        trackLog.e(`stopped at ${atSec.toFixed(1)}s: ${message}`, videoId);
+        // Its deck is empty now, so where it stopped is kept here for the next press of play.
+        restoredPositionSec = atSec > 0 ? atSec : null;
         usePlayer.setState({ status: 'error', error: message });
       };
       engine.onRecovered = (track) => {
@@ -417,6 +430,8 @@ function getDecks(): Promise<Deck[]> {
     applyVolumes();
     applySpeed();
     bindExclusiveEvents();
+    // Before the first note, but a device that takes its time doesn't hold up the music.
+    await Promise.race([routeOutput(decks.map((deck) => deck.audio)), new Promise((resolve) => setTimeout(resolve, 1000))]);
     // For browser-driven tests: the elements aren't in the DOM.
     if (import.meta.env.DEV) Object.defineProperty(window, '__bcAudio', { get: getAudio, configurable: true });
     return decks;
@@ -591,6 +606,7 @@ function ensureAutomix(): Promise<AutomixGraph | null> {
       (snap) => usePlayer.setState({ automixState: snap }),
     );
     graph = built;
+    void routeOutput([built.ctx]);
     applyVolumes();
     if (import.meta.env.DEV) Object.assign(window, { __bcAutomix: built, __bcAnalyzer: analyzer });
     return built;
@@ -1144,13 +1160,19 @@ export const usePlayer = create<PlayerState>()((set, get) => ({
       intent();
       return;
     }
-    const paused = exclusive ? front!.engine.isPaused() : !audio || audio.paused;
+    const between = front?.engine.betweenStreams() ?? null;
+    const paused = !front || front.engine.isPaused();
     const resuming = paused || status === 'error';
     // A routed graph left suspended (no gesture when it was built) would play silence.
     if (resuming && !exclusive) void graph?.ctx.resume();
     // A listener in a party the host has locked: the press moves this device alone.
     if (partyHooks?.onLockedTransport(resuming)) return;
-    if (!audio || status === 'error' || (restoredPositionSec !== null && prefetchedVideoId !== nowPlaying.videoId)) {
+    if (between) {
+      // The stream is being replaced: it starts, or stays put, as this press says.
+      if (paused) void front!.engine.playControl();
+      else front!.engine.pauseControl();
+      set({ status: paused ? 'buffering' : 'paused' });
+    } else if (!audio || status === 'error' || (restoredPositionSec !== null && prefetchedVideoId !== nowPlaying.videoId)) {
       // A stopped, restored, or failed track starts again from where it was.
       const fallbackStart = restoredPositionSec ?? audio?.currentTime ?? 0;
       void startAt(index, { startSec: audio && prefetchedVideoId === nowPlaying.videoId ? audio.currentTime : fallbackStart });
@@ -1191,8 +1213,9 @@ export const usePlayer = create<PlayerState>()((set, get) => ({
     if (r) return r.seek(seconds);
     const front = decks?.[active] ?? null;
     const audio = front?.audio ?? null;
-    const { nowPlaying } = get();
-    if (!audio || !front || (prefetching && nowPlaying && prefetching.videoId === nowPlaying.videoId)) {
+    const { nowPlaying, status } = get();
+    const emptied = status === 'error' && restoredPositionSec !== null;
+    if (!audio || !front || emptied || (prefetching && nowPlaying && prefetching.videoId === nowPlaying.videoId)) {
       if (!nowPlaying) return;
       const limit = nowPlaying.durationSec > 0 ? nowPlaying.durationSec : seconds;
       const clamped = Math.max(0, Math.min(seconds, limit));
@@ -1444,15 +1467,90 @@ async function startAt(
   } catch (error) {
     if (token !== loadToken || (error instanceof Error && error.name === 'SupersededError')) return;
     const message = error instanceof Error ? error.message : String(error);
+    // Pressing play again picks it up where this start was meant to.
+    restoredPositionSec = startSec > 0 ? startSec : null;
     usePlayer.setState({ status: 'error', error: message });
-    // A track the player reached on its own that can't play is skipped, as on the phone.
-    if (auto && planNext(true)) {
-      trackLog.w(`skipping: ${message}`, entry.track.videoId);
-      setTimeout(() => {
-        if (token === loadToken) void advance(true);
-      }, 1500);
-    }
+    if (auto) void goOnFrom(at, entry, token, error, autoplay);
   }
+}
+
+/** Songs the player may leave out in a row before it stops: past that it isn't the songs. */
+const MAX_SKIPS_IN_A_ROW = 10;
+const SKIP_AFTER_MS = 1500;
+/** How long music that stopped for want of a connection may start again by itself. */
+const WAIT_FOR_CONNECTION_MS = 10 * 60_000;
+let skipsInARow = 0;
+
+/**
+ * A song the player reached on its own wouldn't start. One that can't be played
+ * is left out, as on the phone. With no connection every song would fail the
+ * same way, and leaving them out would run through the whole queue and end in
+ * silence, so the player stays on this one and starts it when YouTube answers
+ * again. Anything the listener does meanwhile ends the wait (loadToken).
+ */
+async function goOnFrom(at: number, entry: QueueEntry, token: number, error: unknown, autoplay: boolean): Promise<void> {
+  const { videoId } = entry.track;
+  // About the address, not the song, and asking for more songs only confirms it.
+  if (error instanceof Error && error.name === 'BotCheckError') return;
+  if (!(await youtubeAnswers())) {
+    if (token !== loadToken) return;
+    trackLog.w('no connection; the song waits for it', videoId);
+    usePlayer.setState({ error: 'No connection. The music goes on when it’s back.' });
+    const until = Date.now() + WAIT_FOR_CONNECTION_MS;
+    for (let tries = 1; ; tries++) {
+      await connectionMayBeBack(retryDelaySec(tries));
+      if (token !== loadToken) return;
+      if (Date.now() > until) {
+        usePlayer.setState({ error: 'No connection. Press play when it’s back.' });
+        return;
+      }
+      if (await youtubeAnswers()) break;
+    }
+    if (token === loadToken) await startAt(at, { auto: true, autoplay });
+    return;
+  }
+  if (token !== loadToken) return;
+  if (++skipsInARow >= MAX_SKIPS_IN_A_ROW) {
+    trackLog.w(`stopping: ${skipsInARow} songs in a row wouldn't play`, videoId);
+    skipsInARow = 0;
+    return;
+  }
+  await new Promise((resolve) => setTimeout(resolve, SKIP_AFTER_MS));
+  if (token !== loadToken) return;
+  if (!planNext(true) && usePlayer.getState().autoplay) await refillAutoplay(true);
+  // With nothing to go on to, the error stays, with its reason.
+  if (token !== loadToken || !planNext(true)) return;
+  trackLog.w(`skipping: ${error instanceof Error ? error.message : String(error)}`, videoId);
+  await advance(true, autoplay);
+}
+
+/** Whether YouTube can be reached at all, whatever it thinks of any one song. */
+async function youtubeAnswers(): Promise<boolean> {
+  if (navigator.onLine === false) return false;
+  try {
+    // Only the phone's proxy lets the page read the answer; elsewhere that there is one is enough.
+    await fetch('https://www.youtube.com/generate_204', {
+      mode: config.native ? 'cors' : 'no-cors',
+      cache: 'no-store',
+      signal: AbortSignal.timeout(10_000),
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Waits [sec], or until the system says there is a connection, if that is sooner. */
+function connectionMayBeBack(sec: number): Promise<void> {
+  return new Promise((resolve) => {
+    const done = () => {
+      clearTimeout(timer);
+      window.removeEventListener('online', done);
+      resolve();
+    };
+    const timer = setTimeout(done, sec * 1000);
+    window.addEventListener('online', done);
+  });
 }
 
 type NextPlan = { kind: 'repeat-one' } | { kind: 'index'; queue: QueueEntry[]; index: number };
@@ -1711,6 +1809,8 @@ const MAX_QUEUED_AUTOPLAY = 10;
 /** How many songs "Start radio" queues (the phone's radio page). */
 const RADIO_LENGTH = 25;
 let refilling: Promise<void> | null = null;
+/** The song [refilling] is asking about. */
+let refillingFor: string | null = null;
 /** The track the last top-up was seeded from, so one track isn't asked about twice. */
 let autoplaySeed: string | null = null;
 /** Seeds that gave nothing new, so the same empty radio isn't asked for again. */
@@ -1741,7 +1841,10 @@ function refillAutoplay(force = false, anySeed = false): Promise<void> {
   }
   if (!playing || !seed || exhaustedSeeds.has(seed.videoId)) return Promise.resolve();
   if (!force && autoplaySeed === seed.videoId) return Promise.resolve();
+  // Still busy with the song before: its answer is no use here, so this one asks after it.
+  if (refilling && refillingFor !== seed.videoId) return refilling.then(() => refillAutoplay(force, anySeed));
   autoplaySeed = seed.videoId;
+  refillingFor = seed.videoId;
   refilling ??= (async () => {
     try {
       const { fetchRadio } = await import('@/data/music/api');
@@ -2208,6 +2311,7 @@ async function swapSourceUpgrade(
 }
 
 function applyTrack(track: LoadedTrack, from?: Track, aliasVideoIds?: string[]) {
+  skipsInARow = 0;
   const activeEntry = usePlayer.getState().queue[usePlayer.getState().index];
   const resolvedAliases = aliasVideoIds ?? (activeEntry?.track.videoId === track.videoId ? activeEntry.aliasVideoIds : undefined);
   const nowPlaying: NowPlaying = {
@@ -2380,6 +2484,9 @@ function bindElement(deck: Deck, n: number) {
     if (!element.ended) set('paused');
   });
   element.addEventListener('waiting', () => set('buffering'));
+  element.addEventListener('emptied', () => {
+    if (deck.engine.betweenStreams()?.play) set('buffering');
+  });
   element.addEventListener('ended', () => {
     if (!inFront() || holding || deck.engine.isExclusiveActive()) return;
     handleFrontEnded();
@@ -2410,10 +2517,8 @@ let handlersBound = false;
 
 /** Whether sound is (meant to be) coming out right now — what the media keys call "playing". */
 function soundingNow(): boolean {
-  return (
-    graph?.dj.loopMixing ||
-    (decks?.[active]?.engine.isExclusiveActive() ? !decks[active]!.engine.isPaused() : getAudio()?.paused === false)
-  ) === true;
+  // A loop mix holds the elements paused while it plays: that's playing, for the keys.
+  return graph?.dj.loopMixing === true || decks?.[active]?.engine.isPaused() === false;
 }
 
 /** Mirrors the player to the phone's lock screen / notification media card (Android shell only). */
@@ -2437,7 +2542,25 @@ function pushNativeMedia() {
   });
 }
 
+/**
+ * A press on the lock screen, the notification, a headset or a media key.
+ * Through the store, so a party hears about it like any other press.
+ */
+function onMediaKey(action: NativeMediaAction, seekSec: number) {
+  const player = usePlayer.getState();
+  if (action === 'play') {
+    if (!soundingNow()) player.togglePlay();
+  } else if (action === 'pause') {
+    if (soundingNow()) player.togglePlay();
+  } else if (action === 'next') player.next();
+  else if (action === 'previous') player.previous();
+  else if (action === 'seekto') player.seek(seekSec);
+}
+
 function updateMediaSession(track: NowPlaying | null) {
+  // The Android shell's own buttons. Before the check below: a WebView has no
+  // `navigator.mediaSession` at all, so behind it they were never connected.
+  onNativeMediaAction(onMediaKey);
   pushNativeMedia();
   if (!('mediaSession' in navigator)) return;
   const session = navigator.mediaSession;
@@ -2462,29 +2585,16 @@ function updateMediaSession(track: NowPlaying | null) {
       // Not every browser knows every action.
     }
   };
-  const player = () => usePlayer.getState();
-  // Through the store, so a party hears about them like any other press.
-  // A loop mix holds the elements paused while it plays: that's playing, for the keys.
-  const sounding = () =>
-    graph?.dj.loopMixing ||
-    (decks?.[active]?.engine.isExclusiveActive() ? !decks[active]!.engine.isPaused() : getAudio()?.paused === false);
-  handle('play', () => !sounding() && player().togglePlay());
-  handle('pause', () => sounding() && player().togglePlay());
+  const seekBy = (seconds: number) => usePlayer.getState().seek((getPlayhead()?.sec ?? 0) + seconds);
+  handle('play', () => onMediaKey('play', 0));
+  handle('pause', () => onMediaKey('pause', 0));
   handle('seekto', (details) => {
-    if (details.seekTime !== undefined) player().seek(details.seekTime);
+    if (details.seekTime !== undefined) onMediaKey('seekto', details.seekTime);
   });
-  handle('seekbackward', (details) => player().seek((getPlayhead()?.sec ?? 0) - (details.seekOffset ?? 10)));
-  handle('seekforward', (details) => player().seek((getPlayhead()?.sec ?? 0) + (details.seekOffset ?? 10)));
-  handle('previoustrack', () => player().previous());
-  handle('nexttrack', () => player().next());
-  // The phone's own buttons (Android shell) do exactly what the keys above do.
-  onNativeMediaAction((action, seekSec) => {
-    if (action === 'play') !sounding() && player().togglePlay();
-    else if (action === 'pause') sounding() && player().togglePlay();
-    else if (action === 'next') player().next();
-    else if (action === 'previous') player().previous();
-    else if (action === 'seekto') player().seek(seekSec);
-  });
+  handle('seekbackward', (details) => seekBy(-(details.seekOffset ?? 10)));
+  handle('seekforward', (details) => seekBy(details.seekOffset ?? 10));
+  handle('previoustrack', () => onMediaKey('previous', 0));
+  handle('nexttrack', () => onMediaKey('next', 0));
 }
 
 function updatePositionState() {
@@ -2531,7 +2641,9 @@ export const partyPlayer = {
       return;
     }
     const audio = front.audio;
-    if (audio.paused) {
+    if (front.engine.betweenStreams()) {
+      void front.engine.playControl();
+    } else if (audio.paused) {
       audio.muted = false;
       void audio.play().catch((e: unknown) => trackLog.w(`party play() refused: ${String(e)}`));
     }
@@ -2547,7 +2659,9 @@ export const partyPlayer = {
       return;
     }
     const audio = front.audio;
-    if (!audio.paused) {
+    if (front.engine.betweenStreams()) {
+      front.engine.pauseControl();
+    } else if (!audio.paused) {
       cancelCrossfade();
       audio.pause();
     }

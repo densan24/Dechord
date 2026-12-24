@@ -3,7 +3,7 @@ import { create } from 'zustand';
 import { usePlayer } from '@/state/player';
 import { queryClient } from '@/lib/queryClient';
 import { onGranted } from './http';
-import { forgetLyrics, lookupLyrics, type LyricsResult, type SourceState } from './repository';
+import { forgetLyrics, lookupLyrics, MISS_TTL_MS, type LyricsResult, type SourceState } from './repository';
 import { useLyricsSettings } from './settings';
 import type { LyricsSourceId } from './sources';
 import { useDownloads } from '@/playback/downloadedStore';
@@ -50,7 +50,9 @@ export function useLyrics() {
   return useQuery<LyricsResult | null>({
     queryKey: ['lyrics', videoId, title, artist, only ?? null, downloadedPath, order, preferSyllables],
     enabled: !!videoId && !!title,
-    staleTime: Infinity,
+    // Lyrics found stay; none found is asked again, at the latest when the connection is back.
+    staleTime: (query) => (query.state.data ? Infinity : MISS_TTL_MS),
+    refetchOnReconnect: (query) => (query.state.data ? false : 'always'),
     gcTime: 30 * 60_000,
     retry: false,
     queryFn: () => {
