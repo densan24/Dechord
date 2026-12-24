@@ -339,3 +339,19 @@ Against `ARENA_DECHORD_MASTER_HANDOFF.md`. **Nothing here has been seen on Danny
 **Decisions waiting for Danny:** the Google Cloud project and signing key; whether to use YouTube's API at all; Genius; when to merge. Issues #15 and #16 stay open until he has checked the phone.
 
 **Devices workflow.** `devices.yml` installs the built apps on Windows and Android and uses them. It is not a required check. `docs/youtube-playback.md`, "Checking a build on a real system", has the command for a real connection.
+
+
+## 16. OpenCode agent integration (24 Dec 2026)
+
+OpenCode is being added as an additional coding agent in the engineering system, **not as a runtime dependency in the Dechord player**.
+
+- Integration guide: `docs/OPENCODE_INTEGRATION.md`.
+- Project-wide agent instructions: `AGENTS.md`.
+- OpenCode implementation profile: `.opencode/agents/dechord-engineer.md`.
+- OpenCode read-only reviewer: `.opencode/agents/dechord-reviewer.md`.
+
+**Operating model:** Arena remains the default implementation owner. OpenCode may take a separately assigned task or review in read-only mode; it must inspect open PRs first and must not overlap Arena's active work. All agents use feature branches and PRs, and GitHub remains the shared record. OpenCode must not merge, force-push, change credentials/secrets, or publish releases.
+
+**Setup boundary:** these repository files configure OpenCode when it is installed and authenticated on a developer machine. They do not install OpenCode, create provider credentials, connect ChatGPT to a local OpenCode process, or deploy a hosted ACP coordinator. Those require separate user-side setup and security review.
+
+**Current handoff:** PR #18 owns the playback-cutoff and Google sign-in follow-up. OpenCode must not start a competing fix for either issue unless Danny explicitly reassigns it. Danny's latest installed-build report still says songs stop around 30–60 seconds and Google sign-in is rejected; emulator/CI evidence is not a substitute for his device verification.
