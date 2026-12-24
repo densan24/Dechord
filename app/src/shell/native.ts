@@ -149,6 +149,7 @@ export async function installNativeShell(): Promise<NativeShell | null> {
   if (!base) return null;
   shell = { proxyBase: base };
   (window as { dechordNative?: boolean }).dechordNative = true;
+  document.documentElement.dataset.touch = '';
   patchFetch();
   patchXhr();
   return shell;

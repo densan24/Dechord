@@ -119,6 +119,8 @@ const about = {
   size: shell('wm size').split(' ').at(-1),
   density: shell('wm density').split(' ').at(-1),
   webview: await page.run(() => navigator.userAgent.match(/Chrome\/[\d.]+/)?.[0]),
+  // What the page is told of the screen; the app doesn't go by it (data-touch).
+  pointer: await page.run(() => ['pointer: coarse', 'pointer: fine', 'any-pointer: coarse', 'any-pointer: fine', 'hover: hover'].filter((q) => matchMedia(`(${q})`).matches).join(', ')),
 };
 note('Device', JSON.stringify(about));
 
@@ -474,6 +476,49 @@ await check('one touch plays a song, and its menu is there without hovering', as
     return menu ? getComputedStyle(menu).display : null;
   });
   expect(shown && shown !== 'none', `the menu button is ${shown}`);
+});
+
+// Every page the old sidebar led to, by finger alone from the tabs.
+await check('every destination is reached by touch', async () => {
+  const at = () => page.run(() => location.pathname);
+  const press = async (selector) => {
+    const web = screen().find((n) => n.kind === 'android.webkit.WebView');
+    const spot = await page.run((s) => {
+      const b = document.querySelector(s).getBoundingClientRect();
+      return { x: (b.left + b.width / 2) * devicePixelRatio, y: (b.top + b.height / 2) * devicePixelRatio };
+    }, selector);
+    shell(`input tap ${Math.round(web.left + spot.x)} ${Math.round(web.top + spot.y)}`);
+  };
+  const reached = [];
+  const arrive = async (path) => {
+    await eventually(at, (now) => now === path, `${path} should open`);
+    reached.push(path);
+  };
+  for (const [tab, path] of [['home', '/home'], ['new', '/new'], ['search', '/search']]) {
+    await press(`[data-tab=${tab}]`);
+    await arrive(path);
+  }
+  for (const [name, path] of [
+    ['Recently Played', '/library/recent'],
+    ['Artists', '/library/artists'],
+    ['Saved', '/library/albums'],
+    ['Liked Songs', '/library/songs'],
+    ['Made for You', '/library/made-for-you'],
+    ['Downloads', '/downloads'],
+    ['Playlists', '/library/playlists'],
+  ]) {
+    await press('[data-tab=library]');
+    await eventually(at, (now) => now === '/library', 'the Library tab should open');
+    await sleep(700);
+    await touch(name);
+    await arrive(path);
+  }
+  await press('header a[href="/settings"]');
+  await arrive('/settings');
+  await sleep(700);
+  await touch('Account & Integrations');
+  await arrive('/settings/account');
+  return reached.join(' ');
 });
 
 await check('a playlist made on the phone opens, and is there after a restart', async () => {

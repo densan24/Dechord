@@ -106,6 +106,8 @@ describe('installNativeShell', () => {
     expect(shell?.proxyBase).toBe(BASE);
     expect(win.dechordNative).toBe(true);
     expect(config.native).toBe(true);
+    // What only a hover shows elsewhere (global.css, pointer-coarse).
+    expect(document.documentElement.dataset.touch).toBe('');
 
     // Proxied host: the origin+path rides in /p/<base64url>, the query
     // outside it — exactly what MediaProxy's serve() decodes.

@@ -1,6 +1,7 @@
 ﻿import { party, useParty } from '@/party/listenTogether';
 import { Infinity as InfinityIcon, Menu as ReorderIcon, MoreHorizontal, Trash2, X } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
+import { config } from '@/config';
 import { Menu, MenuHeader, MenuItem, MenuSeparator } from '@/components/Menu';
 import { desktop, useBitPerfectBypass } from '@/desktop';
 import { Artwork } from '@/components/music/Artwork';
@@ -461,7 +462,7 @@ export function UpNext({ sidePanel = false }: { sidePanel?: boolean }) {
   const automixWarning = useTurnOnAutomix();
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const [dragFrom, setDragFrom] = useState<number | null>(null);
-  const touch = useMediaQuery('(pointer: coarse)');
+  const touch = useMediaQuery('(pointer: coarse)') || config.native;
   const { drag, grab } = useHandleDrag(move);
   const close = useCallback(() => setAnchor(null), []);
 
