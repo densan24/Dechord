@@ -142,3 +142,12 @@ This is the durable technical learning log for Arena and ChatGPT. Record verifie
 - **Fix / decision:** the helper moved to a class that needs only the JDK. `scripts/gradle-ci.sh` puts Gradle's reason on the run's page, where agents without log access can read it.
 - **Evidence:** PR #17, runs 51505855200 (failed) and 51509092725 (passed).
 
+### 2026-12-24 — A new wallpaper ends the song in an app whose page is the player
+- **Area:** Android shell (`AndroidManifest.xml`, `MainActivity.java`).
+- **Symptom:** on the Android 14 emulator the app lost its page seconds after its first start, twice, with no crash and no ended process on record.
+- **Cause:** Android builds an activity anew for every change of configuration its manifest doesn't claim, and with it the WebView and whatever plays in it. Capacitor's own list leaves out font size, display size and `assetsPaths`: from Android 12 a new wallpaper recolours the system, which counts as the last. That this is also what happened at the first start is likely, not confirmed: Android had just finished updating its WebView.
+- **Fix / decision:** the manifest claims them all. `assetsPaths` can be named since API 36 and is honoured from Android 12, as it was the same bit then. The WebView's text size is set by hand when the font size changes.
+- **Regression coverage:** the Devices workflow, "a song plays on while the phone's look changes".
+- **Caveats:** Android can still end the app for want of memory.
+- **Evidence:** PR #17, Devices runs 51509092783 and 51514395704.
+

@@ -35,8 +35,13 @@ function endings() {
     .filter((line) => /timestamp=|reason=|description=/.test(line))
     .map((line) => line.trim());
   const why = quietly('logcat -d -v time').split('\n').filter((line) => /(Killing|Process) \d*:?.*in\.dechord\.app|in\.dechord\.app.*(has died|crash)|webview.*(changed|updated|replaced)|Force stopping/i.test(line));
-  return [...exits.slice(0, 12), ...why.slice(-12), quietly('logcat -b crash -d -t 60')].join('\n').slice(0, 6000);
+  // The screen's own life: a page is gone without the process ending when Android builds its activity anew.
+  const events = quietly('logcat -b events -d -v time').split('\n').filter((line) => /in\.dechord\.app|configuration_changed/.test(line) && !/binder|notification|sysui/i.test(line));
+  return [...events.slice(-24), ...exits.slice(0, 12), ...why.slice(-6), quietly('logcat -b crash -d -t 60')].join('\n').slice(0, 3700);
 }
+/** Every change of configuration Android has announced, as its bits (ActivityInfo.CONFIG_*). */
+const changes = () => [...shell('logcat -b events -d -s configuration_changed').matchAll(/configuration_changed\s*(?:\(\s*\d+\))?:\s*\[?(-?\d+)/g)].map((m) => Number(m[1]) >>> 0);
+const ASSETS_PATHS = 0x80000000;
 // Ahead of page.mjs's own, which ends the script.
 process.prependListener('uncaughtException', () => note('How the app ended', endings(), 'error'));
 
@@ -147,7 +152,7 @@ note('Device', JSON.stringify(about));
 // is a failure with Android's reason beside it; the rest is still worth running.
 await check('stays open after its first start', async () => {
   for (let i = 0; i < 20 && !page.gone; i++) await sleep(500);
-  if (!page.gone) return;
+  if (!page.gone) return `changes so far: ${changes().map((bits) => `0x${bits.toString(16)}`).join(' ') || 'none'}`;
   const reason = page.gone;
   note('How the first start ended', endings(), 'error');
   shell(`am start -W -n ${APP}/.MainActivity`);
@@ -601,6 +606,46 @@ await check('the YouTube account: signed out, and the sign-in button reaches Goo
   expect(front().startsWith(APP), `going back should return to Dechord, but ${front()} is in front`);
   await eventually(pageSays, (text) => text.includes('Not signed in') && text.includes('Continue with Google'), 'it should still say nobody is signed in', 15_000);
   return outcome;
+});
+
+// Any of these built the activity, and so the page, anew: the song ended.
+await check('a song plays on while the phone’s look changes', async () => {
+  const palette = (color) => `settings put secure theme_customization_overlay_packages '{"android.theme.customization.color_source":"preset","android.theme.customization.system_palette":"${color}","android.theme.customization.theme_style":"TONAL_SPOT"}'`;
+  const navigation = (mode) => `cmd overlay enable-exclusive --category com.android.internal.systemui.navbar.${mode}`;
+  const steps = [
+    ['navigation mode', navigation('threebutton'), navigation('gestural')],
+    ['wallpaper colours', palette('B32800'), palette('3355CC')],
+    ['font size', 'settings put system font_scale 1.3', 'settings put system font_scale 1.0'],
+    ['display size', 'wm density 440', 'wm density 480'],
+    ['dark mode', 'cmd uimode night yes', 'cmd uimode night no'],
+  ];
+  await connect();
+  await page.open('/library/songs');
+  await play(SONGS[3][1]);
+  await isPlaying();
+  await page.run(() => (window.__same = true));
+  const seen = [];
+  for (const [name, ...ways] of steps) {
+    for (const way of ways) {
+      shell('logcat -b events -c');
+      const from = await at();
+      shell(way);
+      await sleep(3500);
+      if (page.gone) note(`How the page ended: ${name}`, endings(), 'error');
+      expect(!page.gone, `${name}: ${page.gone}`);
+      expect(await page.run(() => window.__same === true), `${name}: the page was loaded anew`);
+      const now = await at();
+      expect((await paused()) === false && now > from + 1, `${name}: the song went from ${from.toFixed(1)}s to ${now.toFixed(1)}s`);
+      if (way === ways[0]) {
+        const bits = changes();
+        // Otherwise this proves nothing about what a wallpaper does.
+        if (name === 'navigation mode') expect(bits.some((b) => b & ASSETS_PATHS), `the navigation mode should have changed the phone's resources, not ${bits.join()}`);
+        seen.push(`${name} ${bits.map((b) => `0x${b.toString(16)}`).join('+') || 'not announced'}`);
+        if (name === 'font size') seen.push(`(text at ${await page.run(() => getComputedStyle(document.querySelector('#scrollable-page h1')).fontSize)})`);
+      }
+    }
+  }
+  return seen.join(', ');
 });
 
 // Pages whose first call to the phone got no answer (askForProxy in app/src/shell/native.ts).

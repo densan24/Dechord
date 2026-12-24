@@ -1,6 +1,7 @@
 package in.dechord.app;
 
 import android.content.pm.ApplicationInfo;
+import android.content.res.Configuration;
 import android.graphics.Color;
 import android.os.Build;
 import android.os.Bundle;
@@ -33,12 +34,16 @@ import com.getcapacitor.BridgeActivity;
  */
 public class MainActivity extends BridgeActivity {
 
+    /** The font size the page is drawn at. */
+    private float fontScale = 1;
+
     @Override
     public void onCreate(Bundle savedInstanceState) {
         registerPlugin(DechordProxyPlugin.class);
         registerPlugin(DechordMediaPlugin.class);
         registerPlugin(GoogleAccountPlugin.class);
         super.onCreate(savedInstanceState);
+        fontScale = getResources().getConfiguration().fontScale;
         // Capacitor turns this on for every build. Outside a debug build a cable
         // must not open the page, which can read the signed-in account's lists.
         WebView.setWebContentsDebuggingEnabled((getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0);
@@ -69,6 +74,16 @@ public class MainActivity extends BridgeActivity {
                 });
             }
         });
+    }
+
+    /** A WebView reads the phone's font size only when it is made; this one outlives a change of it (AndroidManifest.xml). */
+    @Override
+    public void onConfigurationChanged(Configuration now) {
+        super.onConfigurationChanged(now);
+        WebView web = getBridge() == null ? null : getBridge().getWebView();
+        int zoom = Math.round(100 * now.fontScale);
+        if (web != null && zoom > 0 && now.fontScale != fontScale) web.getSettings().setTextZoom(zoom);
+        fontScale = now.fontScale;
     }
 
     /**
