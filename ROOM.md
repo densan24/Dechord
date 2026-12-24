@@ -305,3 +305,16 @@ Deliver:
 - A feature-parity report, exact commit/PR links, test results and known limitations.
 
 **Arena is the implementation owner. ChatGPT independently reviews the PR, architecture, test evidence and artifacts.** Preserve working code, avoid overlapping edits, and follow the existing review/merge protocol above. Do not claim completion until the actual feature and release artifacts have been built and verified.
+
+
+## 14. Authoritative engineering handoff and current recovery status (24 Dec 2026)
+
+**Master brief (read this first):** [ARENA_DECHORD_MASTER_HANDOFF.md](ARENA_DECHORD_MASTER_HANDOFF.md) — committed directly to `main`. It is the canonical product/engineering requirements document and supersedes fragmented chat instructions where they overlap.
+
+**Operating rule:** durable strategic instructions and product decisions from Danny must be recorded on `main` (in this room or the master handoff). Implementation changes remain on focused review branches/PRs until independently reviewed and accepted. Every agent must read the master handoff and this room before acting. Never report emulator/stand-in results as real-device or live-service validation.
+
+**PR #17:** [Playback recovery, Android media controls and phone navigation](https://github.com/densan24/Dechord/pull/17) remains OPEN and must not be merged without Danny's explicit acceptance. Latest observed head: `d0d4aed582b3b1cca8a4263bd2593dbca50eaeef`. The latest Android workflow run observed on 24 Dec 2026 (`51505855200`) completed with **failure**; treat earlier green checks and artifact links as stale until the current head has a complete green run. The PR's earlier report explicitly states that no real YouTube song, Android 12/OnePlus 7T, or Danny's Windows PC has been validated. Emulator streams were stand-ins.
+
+**Immediate priorities:** (1) diagnose and fix the latest Android CI failure on the current PR head; (2) reconcile every master-handoff requirement against code and report implemented/partial/not implemented/blocked with evidence; (3) complete genuine Google OAuth/account integration and accurately document YouTube vs YouTube Music library/API limits; (4) validate playback/media controls/navigation on Android 12 OnePlus 7T and Windows with real YouTube playback; (5) produce verified installable Android and Windows release artifacts with a durable signing plan. TypeScript full type-check must pass without suppressing or weakening errors.
+
+**Evidence discipline:** attach commit SHA, exact workflow run, test scope, and artifact provenance to every status claim. Separate automated tests, emulator tests, actual-device tests, and user acceptance. A passing workflow is not proof of real-service playback or device acceptance.
