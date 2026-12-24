@@ -4,10 +4,11 @@ name: Android
 # (android/) and compiled with Gradle, so the phone runs the same UI as the
 # desktop rather than a second app that drifts.
 #
-# - Pushes to main / pull requests and "Run workflow": a debug APK (installable,
-#   signed with the debug key) is uploaded as an artifact.
-# - A published release: a release APK too, signed with the keystore in the
-#   ANDROID_KEYSTORE_* secrets if they exist, unsigned otherwise.
+# With the release key in the ANDROID_KEYSTORE_* secrets (docs/android-signing.md)
+# every run makes a debug and a release APK signed with it: they install over
+# each other, and Google sign-in knows them. Without it, a run makes a debug APK
+# signed with a key of its own, which Android won't install over another run's,
+# and a published release gets an unsigned release APK besides.
 #
 # The debug APK installs on a OnePlus 7T (Android 12) as-is: minSdk is 31, and
 # both arm64-v8a and armeabi-v7a are built.
@@ -32,6 +33,9 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+    env:
+      # Android installs an update only over a lower number.
+      DECHORD_BUILD_NUMBER: ${{ github.run_number }}
     steps:
       - uses: actions/checkout@v4
 
@@ -68,25 +72,11 @@ jobs:
         run: ./gradlew :app:testDebugUnitTest --no-daemon
         working-directory: android/android
 
-      - name: Assemble the debug APK
-        run: ./gradlew assembleDebug --no-daemon
-        working-directory: android/android
-
-      - name: Name the APK
-        run: |
-          mkdir -p artifacts
-          # PR merge refs are "<n>/merge": the slash would be a path separator.
-          ref="${GITHUB_REF_NAME//\//-}"
-          cp android/android/app/build/outputs/apk/debug/app-debug.apk \
-             "artifacts/Dechord-${ref}-debug.apk"
-
-      # A release APK is signed when a keystore is configured, and built
-      # unsigned otherwise (installable only after signing by hand).
       # The secrets check lives in the script, not the `if`: GitHub rejects a
       # workflow that reads `secrets` in an expression context, before any job
       # starts (zero-job failed runs), so the whole Android workflow never ran.
-      - name: Configure release signing
-        if: github.event_name == 'release'
+      # A pull request from a fork gets no secrets, so it builds unsigned here.
+      - name: Configure signing
         env:
           KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
@@ -94,7 +84,7 @@ jobs:
           KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           if [ -z "$KEYSTORE" ]; then
-            echo "::notice::No ANDROID_KEYSTORE_BASE64 configured; the release APK stays unsigned."
+            echo "::notice title=No release key::This APK has a key of its own: it can't update another build, and Google sign-in won't accept it. See docs/android-signing.md."
             exit 0
           fi
           echo "$KEYSTORE" | base64 -d > android/android/dechord.jks
@@ -104,20 +94,34 @@ jobs:
           keyAlias=$KEY_ALIAS
           keyPassword=$KEY_PASSWORD
           EOF
+          echo "SIGNED=true" >> "$GITHUB_ENV"
+
+      - name: Assemble the debug APK
+        run: ./gradlew assembleDebug --no-daemon
+        working-directory: android/android
 
       - name: Assemble the release APK
-        if: github.event_name == 'release'
+        if: github.event_name == 'release' || env.SIGNED == 'true'
         run: ./gradlew assembleRelease --no-daemon
         working-directory: android/android
 
-      - name: Collect the release APK
-        if: github.event_name == 'release'
+      - name: Name the APKs
         run: |
-          ref="${GITHUB_REF_NAME//\//-}"
-          cp android/android/app/build/outputs/apk/release/app-release-unsigned.apk \
-             "artifacts/Dechord-${ref}-unsigned.apk" || true
-          cp android/android/app/build/outputs/apk/release/app-release.apk \
-             "artifacts/Dechord-${ref}.apk" || true
+          mkdir -p artifacts
+          name="Dechord-$(node -p "require('./desktop/package.json').version")-build${DECHORD_BUILD_NUMBER}"
+          out=android/android/app/build/outputs/apk
+          cp "$out/debug/app-debug.apk" "artifacts/${name}-debug.apk"
+          if [ -f "$out/release/app-release.apk" ]; then cp "$out/release/app-release.apk" "artifacts/${name}.apk"; fi
+          if [ -f "$out/release/app-release-unsigned.apk" ]; then cp "$out/release/app-release-unsigned.apk" "artifacts/${name}-unsigned.apk"; fi
+
+      - name: Say what was built and who signed it
+        run: |
+          tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 | sort -V | tail -n 1)
+          for apk in artifacts/*.apk; do
+            version=$("$tools/aapt2" dump badging "$apk" | sed -n "s/^package: .*versionCode='\([^']*\)' versionName='\([^']*\)'.*/\2, code \1/p")
+            sha1=$("$tools/apksigner" verify --print-certs "$apk" 2> /dev/null | sed -n 's/.*certificate SHA-1 digest: //p' | head -n 1 || true)
+            echo "::notice title=$(basename "$apk")::version ${version}; certificate SHA-1 ${sha1:-none, unsigned}"
+          done
 
       - uses: actions/upload-artifact@v4
         with:
@@ -125,7 +129,7 @@ jobs:
           path: artifacts/*.apk
           if-no-files-found: error
 
-      - name: Attach the APK to the release
+      - name: Attach the APKs to the release
         if: github.event_name == 'release'
         uses: softprops/action-gh-release@v2
         with:

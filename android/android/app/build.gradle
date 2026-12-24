@@ -1,5 +1,16 @@
 apply plugin: 'com.android.application'
 
+// One version for the phone and the PC: the desktop app's package.json has it.
+def dechordVersion = new groovy.json.JsonSlurper().parse(file('../../../desktop/package.json')).version
+// Android only installs an update over an older build, so every CI run counts up.
+def buildNumber = (System.getenv('DECHORD_BUILD_NUMBER') ?: '1').toInteger()
+
+// The release key: android/android/keystore.properties, written by CI from its
+// secrets or by hand (docs/android-signing.md), never committed.
+def signingFile = rootProject.file('keystore.properties')
+def signing = new Properties()
+if (signingFile.exists()) signingFile.withInputStream { signing.load(it) }
+
 android {
     namespace "in.dechord.app"
     compileSdk rootProject.ext.compileSdkVersion
@@ -7,8 +18,8 @@ android {
         applicationId "in.dechord.app"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 1
-        versionName "1.0"
+        versionCode buildNumber
+        versionName "${dechordVersion} (${buildNumber})"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
@@ -16,8 +27,25 @@ android {
             ignoreAssetsPattern '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    signingConfigs {
+        if (signingFile.exists()) {
+            dechord {
+                storeFile rootProject.file(signing['storeFile'])
+                storePassword signing['storePassword']
+                keyAlias signing['keyAlias']
+                keyPassword signing['keyPassword']
+            }
+        }
+    }
     buildTypes {
+        // With the release key both kinds of build install over each other and
+        // Google knows both. Without it a debug build gets its machine's own key,
+        // and a release build none.
+        debug {
+            if (signingFile.exists()) signingConfig signingConfigs.dechord
+        }
         release {
+            if (signingFile.exists()) signingConfig signingConfigs.dechord
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
         }
