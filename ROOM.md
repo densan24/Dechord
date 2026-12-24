@@ -340,7 +340,23 @@ Against `ARENA_DECHORD_MASTER_HANDOFF.md`. **Nothing here has been seen on Danny
 
 **Devices workflow.** `devices.yml` installs the built apps on Windows and Android and uses them. It is not a required check. `docs/youtube-playback.md`, "Checking a build on a real system", has the command for a real connection.
 
-## 16. Danny's 24 Dec 2026 report — sign-in and 30 s / 60 s cutoffs
+
+## 16. OpenCode agent integration (24 Dec 2026)
+
+OpenCode is being added as an additional coding agent in the engineering system, **not as a runtime dependency in the Dechord player**.
+
+- Integration guide: `docs/OPENCODE_INTEGRATION.md`.
+- Project-wide agent instructions: `AGENTS.md`.
+- OpenCode implementation profile: `.opencode/agents/dechord-engineer.md`.
+- OpenCode read-only reviewer: `.opencode/agents/dechord-reviewer.md`.
+
+**Operating model:** Arena remains the default implementation owner. OpenCode may take a separately assigned task or review in read-only mode; it must inspect open PRs first and must not overlap Arena's active work. All agents use feature branches and PRs, and GitHub remains the shared record. OpenCode must not merge, force-push, change credentials/secrets, or publish releases.
+
+**Setup boundary:** these repository files configure OpenCode when it is installed and authenticated on a developer machine. They do not install OpenCode, create provider credentials, connect ChatGPT to a local OpenCode process, or deploy a hosted ACP coordinator. Those require separate user-side setup and security review.
+
+**Current handoff:** PR #18 owns the playback-cutoff and Google sign-in follow-up. OpenCode must not start a competing fix for either issue unless Danny explicitly reassigns it. Danny's latest installed-build report still says songs stop around 30–60 seconds and Google sign-in is rejected; emulator/CI evidence is not a substitute for his device verification.
+
+## 17. Danny's 24 Dec 2026 report — sign-in and 30 s / 60 s cutoffs
 
 Two problems reported after PR #17 merged (`e34cb57`):
 
@@ -353,4 +369,3 @@ Two problems reported after PR #17 merged (`e34cb57`):
    - **Diagnosis:** the ~1 MB byte wall of the `52227522` experiment on VISIONOS direct URLs: higher-bitrate MV audio reaches ~1 MB in ~30 s, quieter audio-only in ~60 s. When every freshly drawn VISIONOS visitor is in the experiment, the previous code had no full-length client to move to, and a recovery at 30 s could restart on URLs already known to be capped (`fromSec <= CAPPED_SECONDS`).
    - **What changed:** `resolver.ts` adds the tokenless `TV` (`TVHTML5`) direct client as a fallback (uncapped in live measurements by volturra/vibecast #11/#13), raises `CLIENT_ATTEMPTS` to 4, and checks every adaptive format for the experiment mark; `resolveStream.ts` asks TV before starting a known-capped stream when all visitor draws are capped; `engine.ts` skips capped URLs on recovery even at 30 s. Regression tests cover the TV fallback, capped format detection, and a 30 s music-video wall.
    - **Evidence:** automated tests and local typecheck only. **Not** validated on the OnePlus 7T or against live YouTube from this sandbox.
-
