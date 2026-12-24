@@ -10,11 +10,13 @@
  *
  *   • catalogue  → `yt/source.ts` (www.youtube.com, the ordinary WEB client)
  *   • library    → `local.ts` (on the device, no account)
+ *   • a signed-in account's own playlists → `account/youtube.ts`, by their ids
  *
  * Nothing here talks to a music host, needs a Google account, or fabricates a
  * section YouTube can't fill.
  */
 
+import { accountPlaylistId } from '@/account/google';
 import { asRecord, bestThumbnail, findOne, type Raw } from '@/data/music/yt/client';
 import * as yt from '@/data/music/yt/source';
 import * as local from './local';
@@ -334,6 +336,8 @@ function tracksPage(tracks: Track[], next: string | null): Paged<Track[]> {
 export async function fetchPlaylist(id: string): Promise<{ page: PlaylistPage; more: Paged<Track[]>['next'] }> {
   const own = localPlaylistId(id);
   if (own) return { page: localPlaylistPageOf(own), more: null };
+  const account = accountPlaylistId(id);
+  if (account) return (await import('@/account/youtube')).fetchAccountPlaylist(account);
   const chunk = await yt.playlist(id);
   const page: PlaylistPage = { id, ...chunk.header, library: libraryState(id), tracks: chunk.tracks };
   const next = tracksPage([], chunk.next).next;

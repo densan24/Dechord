@@ -1,6 +1,7 @@
 import { SiDiscord, SiSpotify, SiYoutubemusic } from 'react-icons/si';
 import { MdOutlineExtension } from 'react-icons/md';
 import { History, Sparkles } from 'lucide-react';
+import { GoogleAccountSettings } from '@/account/GoogleAccountControls';
 import { config } from '@/config';
 import { PageHeader } from '@/components/PageHeader';
 import { PrefetchLink } from '@/components/PrefetchLink';
@@ -16,9 +17,7 @@ import { settingsUi } from './settingsStyles';
 
 function youtubeText(auth: ReturnType<typeof useYtAuth>): string {
   if (auth.state === 'checking') return 'Checking…';
-  // The phone app has no way to sign in (docs/youtube-signin.md), so it says
-  // what is true there rather than "not signed in", which reads as a step left to do.
-  if (auth.state === 'unavailable') return config.native ? 'No account needed' : 'Needs the extension';
+  if (auth.state === 'unavailable') return 'Needs the extension';
   const { browserSignedIn, connected, active } = auth.auth;
   if (!browserSignedIn) return 'Not signed in';
   if (!connected) return 'Disconnected';
@@ -49,12 +48,15 @@ export default function AccountSettingsPage() {
     <div className={settingsUi.centered}>
       <PageHeader title="Account & Integrations" back fallback="/settings" />
       <div className={settingsUi.body}>
-        <section className={settingsUi.group}>
-          <div className={settingsUi.integration}>
-            <Glyph Icon={SiYoutubemusic} color="#ffffff" ink="#ff0033" />
-            <span className={settingsUi.integrationName}>YouTube</span>
-            <span className={settingsUi.value}>{youtubeText(yt)}</span>
-          </div>
+        {config.native && <GoogleAccountSettings />}
+        <section className={`${settingsUi.group} ${config.native ? 'mt-5' : ''}`}>
+          {!config.native && (
+            <div className={settingsUi.integration}>
+              <Glyph Icon={SiYoutubemusic} color="#ffffff" ink="#ff0033" />
+              <span className={settingsUi.integrationName}>YouTube</span>
+              <span className={settingsUi.value}>{youtubeText(yt)}</span>
+            </div>
+          )}
           <div className={settingsUi.integration}>
             <Glyph Icon={SiSpotify} color="#1ed760" />
             <span className={settingsUi.integrationName}>Spotify</span>
@@ -78,8 +80,8 @@ export default function AccountSettingsPage() {
         </section>
         {config.native && (
           <p className={settingsUi.footer}>
-            YouTube plays here without an account, and your likes, playlists and history stay on this phone. Signing in to Google
-            isn’t available in the Android app.
+            Spotify needs a signed-in browser session, which an Android app can’t use, so its playlists are read in the browser and
+            desktop versions only.
           </p>
         )}
         <section className={`${settingsUi.group} mt-3 empty:hidden`}>

@@ -1,4 +1,6 @@
 import { ListMusic } from 'lucide-react';
+import { SiYoutube } from 'react-icons/si';
+import { useGoogle } from '@/account/google';
 import { AllPlaylistsIcon } from '@/components/icons/NavIcons';
 import { hrefFor } from '@/components/music/links';
 import { isQueueSourceCurrent } from '@/components/music/nowPlayingMatch';
@@ -38,6 +40,7 @@ export function NavList({ items, look }: { items: NavItem[]; look: NavLook }) {
 
 /** Library and Playlists (report §1), once YouTube requests are made as the user. */
 export function LibraryNav({ look }: { look: NavLook }) {
+  const account = useGoogle((s) => s.account);
   const playlists = useLibraryPlaylists();
   const activeSource = usePlayer((s) => (s.nowPlaying ? (s.queue[s.index]?.source ?? null) : null));
   const playing = usePlayer((s) => s.status === 'playing' || s.status === 'buffering');
@@ -53,6 +56,16 @@ export function LibraryNav({ look }: { look: NavLook }) {
             <span className="min-w-0 truncate">{LIBRARY_SECTIONS.playlists.title}</span>
           </SectionNavLink>
         </li>
+        {account && (
+          <li>
+            <SectionNavLink to="/library/youtube" className={look.item}>
+              <span className={look.icon}>
+                <SiYoutube size={Math.round(look.iconSize * 0.71)} />
+              </span>
+              <span className="min-w-0 truncate">Your YouTube</span>
+            </SectionNavLink>
+          </li>
+        )}
         {playlists.data?.map((playlist) => {
           const isCurrent = isQueueSourceCurrent(activeSource, 'playlist', playlist.id);
           return (

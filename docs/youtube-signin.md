@@ -17,19 +17,9 @@ Prompt §5.3. There's no login screen: Dechord uses the YouTube session the brow
    - fetches with `credentials: 'include'`, so the browser attaches the cookies itself. A session rule for the extension's own requests (tabId −1) sets the YouTube Origin and Referer the signature was computed for.
 4. `onBehalfOfUser` isn't sent. The desktop app found a stale `dataSyncId` answered 400 on every request, and `X-Goog-AuthUser` plus `X-Goog-PageId` already pick the identity.
 
-## In the Android app: not available
+## In the Android app
 
-There is no extension in the app and a WebView has no Google session, so `useYtAuth()` is `unavailable` there. Account settings says so ("No account needed") instead of "not signed in". Nothing below works around that:
-
-- Signing in to Google inside a WebView is blocked by Google and ruled out for Dechord (issue #15).
-- Cookies from the phone's browser can't be read by another app, so the signed InnerTube route above has nothing to sign with.
-- Google's supported route is OAuth in the system browser with PKCE and the YouTube Data API. It could show the account's playlists, liked videos and subscriptions. It does not cover listening history, Premium audio, age-restricted playback or YouTube Music's own library, and playback would stay anonymous.
-
-Building the OAuth route needs three things only Danny can provide or decide:
-
-1. Approval, because ROOM.md §7 keeps Dechord anonymous by design.
-2. A Google Cloud project with the YouTube Data API on and an Android OAuth client for `in.dechord.app`. An app left in testing mode is limited to listed test users and its sign-ins expire after seven days; the YouTube scopes need Google's review before that ends.
-3. A fixed signing key for the APK. The OAuth client is tied to the certificate's SHA-1, and CI signs each debug APK with a new key.
+There is no extension in the app and a WebView has no Google session, so `useYtAuth()` is `unavailable` there and nothing in this file applies. The app signs in through Google Play services instead, for the account's playlists, likes and subscriptions only: [google-sign-in.md](google-sign-in.md).
 
 ## Accounts and channels
 

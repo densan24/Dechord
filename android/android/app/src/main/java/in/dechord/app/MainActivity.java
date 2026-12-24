@@ -1,5 +1,6 @@
 package in.dechord.app;
 
+import android.content.pm.ApplicationInfo;
 import android.graphics.Color;
 import android.os.Build;
 import android.os.Bundle;
@@ -19,7 +20,7 @@ import com.getcapacitor.BridgeActivity;
 /**
  * Dechord for Android.
  *
- * Two jobs beyond Capacitor's defaults:
+ * The jobs beyond Capacitor's defaults:
  *
  * 1. Start the on-device proxy (MediaProxy) before the page loads. YouTube
  *    serves media and InnerTube answers only to requests carrying its own
@@ -28,6 +29,7 @@ import com.getcapacitor.BridgeActivity;
  * 2. Register the plugin that tells the page the proxy's port.
  * 3. Register DechordMediaPlugin, which drives the lock screen / notification
  *    media controls (PlaybackService).
+ * 4. Register GoogleAccountPlugin, the optional YouTube account.
  */
 public class MainActivity extends BridgeActivity {
 
@@ -35,7 +37,11 @@ public class MainActivity extends BridgeActivity {
     public void onCreate(Bundle savedInstanceState) {
         registerPlugin(DechordProxyPlugin.class);
         registerPlugin(DechordMediaPlugin.class);
+        registerPlugin(GoogleAccountPlugin.class);
         super.onCreate(savedInstanceState);
+        // Capacitor turns this on for every build. Outside a debug build a cable
+        // must not open the page, which can read the signed-in account's lists.
+        WebView.setWebContentsDebuggingEnabled((getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0);
         try {
             MediaProxy.startProxy();
         } catch (Exception error) {

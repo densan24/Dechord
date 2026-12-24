@@ -446,6 +446,87 @@ await check('the keyboard leaves the search field in view', async () => {
   return `the page is ${Math.round(height)} of ${parts.height} high with the keyboard up`;
 });
 
+// ---- The library and the account -----------------------------------------------------------
+
+/** Taps the page's element whose text is [text] with a finger, the last one if there are several. */
+async function touch(text) {
+  const web = screen().find((n) => n.kind === 'android.webkit.WebView');
+  const at = await page.run((wanted) => {
+    const found = [...document.querySelectorAll('button, a, [role=menuitem], span')].filter((e) => e.textContent.trim() === wanted && e.getClientRects().length).at(-1);
+    if (!found) return null;
+    found.scrollIntoView({ block: 'center' });
+    const b = found.getBoundingClientRect();
+    return { x: b.left + b.width / 2, y: b.top + b.height / 2, scale: devicePixelRatio };
+  }, text);
+  expect(at, `nothing on the page says "${text}"`);
+  shell(`input tap ${Math.round(web.left + at.x * at.scale)} ${Math.round(web.top + at.y * at.scale)}`);
+  await sleep(700);
+}
+const pageSays = () => page.run(() => document.querySelector('#scrollable-page')?.innerText ?? document.body.innerText);
+
+await check('one touch plays a song, and its menu is there without hovering', async () => {
+  await page.open('/library/songs');
+  await sleep(1500);
+  await touch(SONGS[2][1]);
+  await eventually(title, (now) => now?.includes(SONGS[2][1]), `${SONGS[2][1]} should be the song`);
+  const shown = await page.run(() => {
+    const menu = document.querySelector('#scrollable-page [aria-haspopup=menu][aria-label*="Billie Jean"]');
+    return menu ? getComputedStyle(menu).display : null;
+  });
+  expect(shown && shown !== 'none', `the menu button is ${shown}`);
+});
+
+await check('a playlist made on the phone opens, and is there after a restart', async () => {
+  await page.open('/library/playlists');
+  await sleep(1000);
+  await touch('New Playlist');
+  shell('input text Ulendo');
+  await sleep(500);
+  shell('input keyevent KEYCODE_ENTER');
+  await eventually(() => page.run(() => JSON.parse(localStorage.getItem('dechord:library')).playlists.map((p) => p.title)), (all) => all.includes('Ulendo'), 'the playlist should be kept');
+  shell('input keyevent KEYCODE_HOME');
+  await sleep(1500);
+  shell(`am force-stop ${APP}`);
+  shell(`am start -W -n ${APP}/.MainActivity`);
+  await connect();
+  await page.open('/library/playlists');
+  await sleep(1500);
+  await touch('Ulendo');
+  await eventually(() => page.run(() => location.pathname), (at) => at.startsWith('/playlist/'), 'it should open');
+  await eventually(pageSays, (text) => text.includes('Ulendo') && text.includes('No songs yet'), 'its page should be shown');
+  shot('own-playlist');
+});
+
+// No Google account lives on an emulator, and this build's key is unknown to
+// Google, so a sign-in can't succeed here. What can be seen is that the phone's
+// side answers, Google is really asked, and nobody is said to be signed in.
+await check('the YouTube account: signed out, and the sign-in button reaches Google', async () => {
+  await page.open('/settings/account');
+  await eventually(pageSays, (text) => text.includes('Not signed in') && text.includes('Continue with Google'), 'it should offer the sign-in');
+  const identity = await page.run(() => window.Capacitor.nativePromise('GoogleAccount', 'identity', {}));
+  expect(identity.packageName === APP && /^([0-9A-F]{2}:){19}[0-9A-F]{2}$/.test(identity.sha1), `the app calls itself ${JSON.stringify(identity)}`);
+  const refused = await page.run(() => window.Capacitor.nativePromise('GoogleAccount', 'get', { url: 'https://example.com/' }).then(() => 'answered', (error) => error.message));
+  expect(refused.startsWith('Not a YouTube'), `another address was ${refused}`);
+
+  await touch('Continue with Google');
+  const front = () => /ResumedActivity.*? (\S+\/\S+)/i.exec(shell('dumpsys activity activities'))?.[1] ?? '';
+  const outcome = await eventually(
+    async () => (front().startsWith('com.google.android.gms') ? `Google's screen (${front()})` : await page.run(() => document.querySelector('[role=alert]')?.textContent ?? null)),
+    Boolean,
+    'Google or a reason should show',
+    30_000,
+  );
+  await sleep(1500);
+  shot('google');
+  for (let i = 0; i < 4 && !front().startsWith(APP); i++) {
+    shell('input keyevent KEYCODE_BACK');
+    await sleep(1500);
+  }
+  expect(front().startsWith(APP), `going back should return to Dechord, but ${front()} is in front`);
+  await eventually(pageSays, (text) => text.includes('Not signed in') && text.includes('Continue with Google'), 'it should still say nobody is signed in', 15_000);
+  return outcome;
+});
+
 // Pages whose first call to the phone got no answer (askForProxy in app/src/shell/native.ts).
 const lost = page.lines.filter((l) => l.text.includes('did not answer')).map((l) => `${(l.at / 1000).toFixed(1)} ${l.text}`);
 note('Answers lost on the way to a page', lost.join('\n') || 'none');

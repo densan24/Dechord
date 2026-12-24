@@ -127,7 +127,7 @@ export default function SettingsPage() {
             <h2 className={settingsUi.sectionHeaderFirst}>Accounts</h2>
             <Card>
               {accountMatch && (
-                <LinkRow to="/settings/account" icon={<User size={20} />} title="Account & Integrations" value="Spotify, Discord and more" />
+                <LinkRow to="/settings/account" icon={<User size={20} />} title="Account & Integrations" value={config.native ? 'YouTube sign-in' : 'Spotify, Discord and more'} />
               )}
               {/* Listen Together needs a party server (VITE_PARTY_SERVER_URL): a build
                   without one hides the row rather than offering a dead page. */}

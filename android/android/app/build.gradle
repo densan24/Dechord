@@ -70,6 +70,8 @@ dependencies {
     implementation project(':capacitor-cordova-android-plugins')
     // The on-device proxy's tiny HTTP server (MediaProxy.java). Apache-2.0.
     implementation 'org.nanohttpd:nanohttpd:2.3.1'
+    // Google's sign-in for reading a YouTube account (GoogleAccountPlugin.java).
+    implementation 'com.google.android.gms:play-services-auth:22.0.0'
 }
 
 apply from: 'capacitor.build.gradle'
