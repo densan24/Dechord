@@ -119,10 +119,10 @@ jobs:
             echo
             if [ "${SIGNED:-false}" != 'true' ]; then
               echo '> [!WARNING]'
-              echo '> No persistent release key is configured (`ANDROID_KEYSTORE_*` secrets are missing).'
+              echo '> No persistent release key is configured (ANDROID_KEYSTORE_* secrets are missing).'
               echo '> This APK is signed with a throwaway debug key whose SHA-1 changes on every run.'
-              echo '> Google sign-in will refuse it with **"Google doesn’t recognize this build of Dechord"**'
-              echo '> until [a signing key](docs/android-signing.md) is made and its SHA-1 is registered in'
+              echo '> Google sign-in will refuse it as an unrecognized build until'
+              echo '> [a signing key](docs/android-signing.md) is made and its SHA-1 is registered in'
               echo '> [Google Cloud](docs/google-sign-in.md).'
               echo
             fi
