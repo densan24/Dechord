@@ -1,7 +1,7 @@
 import type { Innertube } from 'youtubei.js/web';
 import { trackLog } from '../trackLog';
 import { renewInnertube } from './innertube';
-import { BotCheckError, resolvePlayer, type PlayerClientName, type ResolvedPlayer } from './resolver';
+import { BotCheckError, CLIENT_ORDER, resolvePlayer, usesWebPo, type PlayerClientName, type ResolvedPlayer } from './resolver';
 
 /** How many more new visitors one load may draw. Shared by everything that load asks for. */
 export interface VisitorDraws {
@@ -60,6 +60,21 @@ export async function resolveStream(
       trackLog.w(`the new visitor got no stream (${String(error)}); staying with the first`, videoId);
       break;
     }
+  }
+  // Every visitor we drew is still in the capped experiment. Rather than
+  // start a track we already know will stop after ~1 MB (about 30 s of a
+  // music video's sound, 60 s of a quieter song), ask the tokenless TV
+  // client, whose direct URLs don't carry the cap. The WebPO clients are
+  // skipped here because their tokens aren't accepted on a page request;
+  // they remain available to the normal client walk if TV won't play it.
+  if (resolved.capped && !signed && !usesWebPo(resolved.client)) {
+    const onlyTv = new Set<PlayerClientName>([resolved.client, ...skip]);
+    for (const client of CLIENT_ORDER) if (usesWebPo(client)) onlyTv.add(client);
+    const tv = await resolvePlayer(resolved.yt, videoId, onlyTv, signed).catch((error: unknown) => {
+      trackLog.w(`the TV client got no stream (${String(error)}); keeping the capped one`, videoId);
+      return null;
+    });
+    if (tv && !tv.capped) return tv;
   }
   return resolved;
 }

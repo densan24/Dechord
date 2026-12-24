@@ -139,7 +139,7 @@ export function appIdentity(): Promise<{ packageName: string; sha1: string } | n
 /** One sentence for each problem, saying what would help. */
 export const PROBLEM_TEXT: Record<GoogleProblem, string> = {
   CANCELED: 'Sign-in was closed before it finished.',
-  NOT_REGISTERED: 'Google doesn’t know this build of Dechord yet, so it refuses the sign-in. It has to be added in Google Cloud first.',
+  NOT_REGISTERED: 'Google doesn’t recognize this build of Dechord. Its package name and SHA-1 certificate must be added as an Android OAuth client in Google Cloud before Google will sign it in.',
   OFFLINE: 'Couldn’t reach Google. Check the connection and try again.',
   NO_PLAY_SERVICES: 'Signing in needs Google Play services, which are missing, off or out of date on this phone.',
   SIGN_IN_NEEDED: 'Google wants you to sign in again.',

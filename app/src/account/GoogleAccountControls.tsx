@@ -12,7 +12,46 @@ const googlePill =
 const quietPill = 'inline-flex h-9 items-center rounded-pill bg-quaternary px-4 type-body-emphasized text-primary active:bg-tertiary';
 
 export const REVOKE_URL = 'https://security.google.com/settings/security/permissions';
+export const CLOUD_CREDENTIALS_URL = 'https://console.cloud.google.com/apis/credentials';
+const SETUP_GUIDE_URL = 'https://github.com/densan24/Dechord/blob/main/docs/google-sign-in.md';
 const outside = { target: '_blank', rel: 'noreferrer', className: 'underline' } as const;
+
+/** One line of identity with a copy button, for pasting into Google Cloud. */
+function IdentityLine({ label, value }: { label: string; value: string }) {
+  const [copied, setCopied] = useState(false);
+  async function copy() {
+    let worked = false;
+    try {
+      await navigator.clipboard.writeText(value);
+      worked = true;
+    } catch {
+      // Android's WebView doesn't always expose the async clipboard API.
+      const field = document.createElement('textarea');
+      field.value = value;
+      field.style.position = 'fixed';
+      field.style.opacity = '0';
+      document.body.append(field);
+      field.select();
+      worked = document.execCommand('copy');
+      field.remove();
+    }
+    if (worked) {
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    }
+  }
+  return (
+    <div className="mt-2">
+      <dt className="type-callout-emphasized">{label}</dt>
+      <dd className="ms-0 flex items-center gap-2">
+        <code className="min-w-0 flex-1 [overflow-wrap:anywhere] select-text">{value}</code>
+        <button type="button" className="flex-none rounded-pill bg-quaternary px-3 py-1 type-callout-emphasized text-primary active:bg-tertiary" onClick={() => void copy()}>
+          {copied ? 'Copied' : 'Copy'}
+        </button>
+      </dd>
+    </div>
+  );
+}
 
 export function AccountPicture({ size }: { size: number }) {
   const account = useGoogle((s) => s.account);
@@ -52,13 +91,29 @@ export function GoogleProblemNote() {
   return (
     <div role="alert" className="type-callout text-secondary">
       <p>{PROBLEM_TEXT[problem]}</p>
-      {problem === 'NOT_REGISTERED' && identity && (
-        <dl className="mt-2 [overflow-wrap:anywhere] select-text">
-          <dt className="type-callout-emphasized">Package name</dt>
-          <dd className="ms-0">{identity.packageName}</dd>
-          <dt className="mt-1 type-callout-emphasized">SHA-1 certificate fingerprint</dt>
-          <dd className="ms-0">{identity.sha1}</dd>
-        </dl>
+      {problem === 'NOT_REGISTERED' && (
+        <>
+          {identity ? (
+            <>
+              <dl className="[overflow-wrap:anywhere] select-text">
+                <IdentityLine label="Package name" value={identity.packageName} />
+                <IdentityLine label="SHA-1 certificate fingerprint" value={identity.sha1} />
+              </dl>
+              <p className="mt-2">
+                Add these to an <strong>Android OAuth client</strong> in{' '}
+                <a href={CLOUD_CREDENTIALS_URL} {...outside}>Google Cloud Credentials</a>, enable the{' '}
+                <strong>YouTube Data API v3</strong>, and set up the OAuth consent screen. Follow the{' '}
+                <a href={SETUP_GUIDE_URL} {...outside}>step-by-step guide</a>. Google can take a few minutes to notice a new client.
+              </p>
+              <p className="mt-1">
+                The SHA-1 is the certificate of the <em>APK installed on this phone</em>. A build signed with another key needs its own
+                OAuth client — see <a href={SETUP_GUIDE_URL} {...outside}>the signing key guide</a> to make builds keep the same key.
+              </p>
+            </>
+          ) : (
+            <p className="mt-2">Couldn’t read this build’s certificate. See the <a href={SETUP_GUIDE_URL} {...outside}>Google sign-in guide</a>.</p>
+          )}
+        </>
       )}
     </div>
   );

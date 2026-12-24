@@ -71,6 +71,8 @@ it('signs in and out from Account settings in the Android app', async () => {
 });
 
 it('says what to register when Google does not know the build', async () => {
+  const writeText = vi.fn().mockResolvedValue(undefined);
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
   installPhone({
     current: { status: 'out' },
     signIn: { reject: 'NOT_REGISTERED' },
@@ -81,6 +83,12 @@ it('says what to register when Google does not know the build', async () => {
   await vi.waitFor(() => expect(text()).toContain('AA:BB'));
   expect(text()).toContain('in.dechord.app');
   expect(text()).toContain('Not signed in');
+  expect(text()).toContain('Android OAuth client');
+  expect(host.querySelector('a[href="https://console.cloud.google.com/apis/credentials"]')).not.toBeNull();
+  expect([...document.body.querySelectorAll('button')].some((button) => button.textContent?.trim() === 'Copy')).toBe(true);
+  await press('Copy');
+  expect(writeText).toHaveBeenCalledWith('AA:BB');
+  Reflect.deleteProperty(navigator, 'clipboard');
 });
 
 it('offers the sign-in on the Library tab, and the account once there is one', async () => {

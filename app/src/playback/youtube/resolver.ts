@@ -16,14 +16,14 @@ import { isCappedUrl } from './streamHealth';
  * "The page needs to be reloaded" and WEB_EMBEDDED "This video is unavailable",
  * so those two are left out. googlevideo's own SABR example uses VISIONOS.
  */
-export const CLIENT_ORDER = ['WEB', 'MWEB', 'VISIONOS'] as const;
+export const CLIENT_ORDER = ['WEB', 'MWEB', 'VISIONOS', 'TV'] as const;
 export type PlayerClientName = (typeof CLIENT_ORDER)[number];
 
 /**
  * The BotGuard (WebPO) clients. As on Android (PoTokenGenerator /
  * InnerTubeX's WEB_BOTGUARD provider), they get two tokens: one bound to the
  * session's visitor data for the player request, and one bound to the
- * videoId for the stream. VISIONOS is not one of them.
+ * videoId for the stream. VISIONOS and TV don't take them.
  */
 const WEBPO_CLIENTS: ReadonlySet<PlayerClientName> = new Set(['WEB', 'MWEB']);
 
@@ -40,7 +40,7 @@ async function playerRequestToken(yt: Innertube, client: PlayerClientName): Prom
 }
 
 /** StreamResolver: how many clients are worth trying for one track. */
-export const CLIENT_ATTEMPTS = 3;
+export const CLIENT_ATTEMPTS = 4;
 /** InnerTubeXResolver.EXCLUDE_MS: a client that refused a track sits out for this long. */
 const EXCLUDE_MS = 10 * 60_000;
 /** StreamResolver.UNPLAYABLE_TTL_MS: a settled "no" isn't asked again for this long. */
@@ -91,11 +91,16 @@ export interface ResolvedPlayer {
   capped: boolean;
 }
 
-/** Whether the audio URLs a client that needs no token handed out belong to the capped experiment. */
+/**
+ * Whether any URL a tokenless client handed out belongs to the capped
+ * experiment. The cap applies to the visitor's whole player response, so a
+ * mark on a video rendition means the audio rendition is cut too; checking
+ * only audio-only formats missed responses where the mark appeared elsewhere.
+ */
 function hasCappedAudio(client: PlayerClientName, info: YT.VideoInfo): boolean {
   if (usesWebPo(client)) return false;
   return !!info.streaming_data?.adaptive_formats.some(
-    (f) => f.has_audio && !f.has_video && (isCappedUrl(f.url) || isCappedUrl(f.signature_cipher) || isCappedUrl(f.cipher)),
+    (f) => (f.has_audio || f.has_video) && (isCappedUrl(f.url) || isCappedUrl(f.signature_cipher) || isCappedUrl(f.cipher)),
   );
 }
 
@@ -154,7 +159,16 @@ export const DEBUG_CLIENTS_KEY = 'dechord:debug:clients';
  * The browser keeps WEB first: it cannot fetch googlevideo directly (CORS),
  * so SABR is its only path.
  */
-const DIRECT_FIRST_ORDER: readonly PlayerClientName[] = ['VISIONOS', 'WEB', 'MWEB'];
+/**
+ * TV (TVHTML5) is the last direct-URL client. VISIONOS is faster and needs no
+ * player-script decoding of TV's device fields, but when a visitor lands in
+ * the token experiment (52227522) googlevideo cuts its URLs after about the
+ * first megabyte — roughly 30 s of a music video's audio, 60 s of a quieter
+ * track. TVHTML5 streams have not shown that cap, so when every fresh VISIONOS
+ * visitor is cut Dechord can still play the whole track instead of stopping
+ * part-way through.
+ */
+const DIRECT_FIRST_ORDER: readonly PlayerClientName[] = ['VISIONOS', 'WEB', 'MWEB', 'TV'];
 
 function clientOrder(): readonly PlayerClientName[] {
   const forced = localStorage.getItem(DEBUG_CLIENTS_KEY)
@@ -169,10 +183,10 @@ function clientOrder(): readonly PlayerClientName[] {
 /**
  * Signed in, the web clients go first: they are the ones YouTube accepts the
  * SAPISIDHASH session on, and the phone plays age-restricted tracks the same
- * way (WEB_REMIX with cookies, InnerTubeX). VISIONOS follows in case the
- * session is honoured there too.
+ * way (WEB_REMIX with cookies, InnerTubeX). VISIONOS and TV follow in case
+ * the session is honoured there too.
  */
-const SIGNED_ORDER: readonly PlayerClientName[] = ['WEB', 'MWEB', 'VISIONOS'];
+const SIGNED_ORDER: readonly PlayerClientName[] = ['WEB', 'MWEB', 'VISIONOS', 'TV'];
 
 export function clientsFor(videoId: string, signed = false): PlayerClientName[] {
   const entries = excluded.get(keyOf(videoId, signed));

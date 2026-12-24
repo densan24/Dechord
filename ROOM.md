@@ -339,3 +339,18 @@ Against `ARENA_DECHORD_MASTER_HANDOFF.md`. **Nothing here has been seen on Danny
 **Decisions waiting for Danny:** the Google Cloud project and signing key; whether to use YouTube's API at all; Genius; when to merge. Issues #15 and #16 stay open until he has checked the phone.
 
 **Devices workflow.** `devices.yml` installs the built apps on Windows and Android and uses them. It is not a required check. `docs/youtube-playback.md`, "Checking a build on a real system", has the command for a real connection.
+
+## 16. Danny's 24 Dec 2026 report — sign-in and 30 s / 60 s cutoffs
+
+Two problems reported after PR #17 merged (`e34cb57`):
+
+1. **"Google doesn't recognize this build of Dechord; it should be in Google Cloud first."**
+   - **Diagnosis (CI evidence):** Android run `51581865912` (#77, `main`) and every earlier run back to #48 had **Configure signing** succeed immediately with no `SIGNED=true` and **Assemble the release APK skipped**. No `ANDROID_KEYSTORE_*` secrets have ever been set, so every APK from CI is signed with a fresh throwaway debug key. Google Play services refuses it with `DEVELOPER_ERROR` / `UNREGISTERED_ON_API_CONSOLE`, which `GoogleProblem.of` maps to `NOT_REGISTERED`. The message is accurate, not a bug in the sign-in screen.
+   - **What changed:** `GoogleAccountControls.tsx` now shows the installed build's package name and SHA-1 with Copy buttons, a direct Google Cloud Credentials link, and the key/setup steps; `google.ts` states the cause plainly; `.github/workflows/android.yml` warns clearly when no release key is configured and writes an APK/SHA-1 table to the run summary; `docs/google-sign-in.md` adds a step-by-step troubleshooting section for this exact error.
+   - **Blocked on Danny (cannot be done from a public repo):** run `bash scripts/android-key.sh` once to create the persistent key and store the four GitHub secrets, and add the printed package name + SHA-1 as an Android OAuth client in his Google Cloud project (with YouTube Data API v3 and consent screen enabled). No credentials or keys in chat, issues or commits.
+
+2. **"Songs won't play past 30 seconds for MVs and past 60 seconds for quieter, audio-only MVs."**
+   - **Diagnosis:** the ~1 MB byte wall of the `52227522` experiment on VISIONOS direct URLs: higher-bitrate MV audio reaches ~1 MB in ~30 s, quieter audio-only in ~60 s. When every freshly drawn VISIONOS visitor is in the experiment, the previous code had no full-length client to move to, and a recovery at 30 s could restart on URLs already known to be capped (`fromSec <= CAPPED_SECONDS`).
+   - **What changed:** `resolver.ts` adds the tokenless `TV` (`TVHTML5`) direct client as a fallback (uncapped in live measurements by volturra/vibecast #11/#13), raises `CLIENT_ATTEMPTS` to 4, and checks every adaptive format for the experiment mark; `resolveStream.ts` asks TV before starting a known-capped stream when all visitor draws are capped; `engine.ts` skips capped URLs on recovery even at 30 s. Regression tests cover the TV fallback, capped format detection, and a 30 s music-video wall.
+   - **Evidence:** automated tests and local typecheck only. **Not** validated on the OnePlus 7T or against live YouTube from this sandbox.
+
