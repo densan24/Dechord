@@ -23,7 +23,7 @@ The race, as on the phone:
 - Otherwise the first timed one wins, or with "prefer syllable timing" the search carries on for a word-timed one.
 - Genius is only asked if everything above it missed.
 - BiniLyrics names the recording (an ISRC) first, within 2.5 s.
-- Results are cached for 12 hours per track.
+- Lyrics found are cached for 12 hours per track. None found is only believed for two minutes, and is asked again as soon as the connection is back: a provider that couldn't be reached looks the same as one that has nothing.
 
 ## Who can be reached from the page (measured 2026-10-16)
 
