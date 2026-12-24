@@ -50,6 +50,13 @@ android {
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
         }
     }
+    // The reason a test failed, in the build's own output rather than only in a report.
+    testOptions.unitTests.all {
+        testLogging {
+            events 'failed'
+            exceptionFormat 'full'
+        }
+    }
 }
 
 repositories {

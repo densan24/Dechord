@@ -65,6 +65,16 @@ final class GoogleApi {
         }
     }
 
+    /** "0A:1B:…", the way keytool and Google Cloud write it. */
+    static String fingerprint(byte[] digest) {
+        StringBuilder text = new StringBuilder();
+        for (byte value : digest) {
+            if (text.length() > 0) text.append(':');
+            text.append(String.format("%02X", value & 0xff));
+        }
+        return text.toString();
+    }
+
     private static String read(InputStream stream) throws IOException {
         try (InputStream in = stream; ByteArrayOutputStream out = new ByteArrayOutputStream()) {
             byte[] buffer = new byte[16 * 1024];

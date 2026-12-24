@@ -273,17 +273,7 @@ public class GoogleAccountPlugin extends Plugin {
         SigningInfo signing = getContext().getPackageManager()
             .getPackageInfo(getContext().getPackageName(), PackageManager.GET_SIGNING_CERTIFICATES).signingInfo;
         Signature[] signers = signing.getApkContentsSigners();
-        return fingerprint(MessageDigest.getInstance("SHA-1").digest(signers[0].toByteArray()));
-    }
-
-    /** "0A:1B:…", the way keytool and Google Cloud write it. */
-    static String fingerprint(byte[] digest) {
-        StringBuilder text = new StringBuilder();
-        for (byte value : digest) {
-            if (text.length() > 0) text.append(':');
-            text.append(String.format("%02X", value & 0xff));
-        }
-        return text.toString();
+        return GoogleApi.fingerprint(MessageDigest.getInstance("SHA-1").digest(signers[0].toByteArray()));
     }
 
     // ---- Google Play services ---------------------------------------------

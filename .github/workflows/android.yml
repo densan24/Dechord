@@ -69,8 +69,7 @@ jobs:
         working-directory: android
 
       - name: Test the shell's own code
-        run: ./gradlew :app:testDebugUnitTest --no-daemon
-        working-directory: android/android
+        run: bash scripts/gradle-ci.sh :app:testDebugUnitTest
 
       # The secrets check lives in the script, not the `if`: GitHub rejects a
       # workflow that reads `secrets` in an expression context, before any job
@@ -97,13 +96,11 @@ jobs:
           echo "SIGNED=true" >> "$GITHUB_ENV"
 
       - name: Assemble the debug APK
-        run: ./gradlew assembleDebug --no-daemon
-        working-directory: android/android
+        run: bash scripts/gradle-ci.sh assembleDebug
 
       - name: Assemble the release APK
         if: github.event_name == 'release' || env.SIGNED == 'true'
-        run: ./gradlew assembleRelease --no-daemon
-        working-directory: android/android
+        run: bash scripts/gradle-ci.sh assembleRelease
 
       - name: Name the APKs
         run: |

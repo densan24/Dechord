@@ -82,8 +82,7 @@ jobs:
       - run: pnpm --filter @dechord/app build
       - run: npm install --no-audit --no-fund && npx cap sync android
         working-directory: android
-      - run: ./gradlew assembleDebug --no-daemon
-        working-directory: android/android
+      - run: bash scripts/gradle-ci.sh assembleDebug
       - uses: actions/upload-artifact@v4
         with:
           name: devices-apk

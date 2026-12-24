@@ -32,6 +32,7 @@ import { hasLocalDownload } from '@/playback/downloadedStore';
 import { useKaraoke } from '@/playback/karaoke/store';
 import { trackLog } from '@/playback/trackLog';
 import { onNativeMediaAction, reportNativeMedia, type NativeMediaAction } from '@/shell/nativeMedia';
+import { retryDelaySec } from '@/playback/youtube/streamHealth';
 import type { LoadedTrack, SourceMergeResult, StreamStats, TrackMeta, YouTubeEngine } from '@/playback/youtube/engine';
 import type { AutomixGraph, AutoDJSnapshot } from '@/playback/automix';
 
@@ -1465,14 +1466,87 @@ async function startAt(
     // Pressing play again picks it up where this start was meant to.
     restoredPositionSec = startSec > 0 ? startSec : null;
     usePlayer.setState({ status: 'error', error: message });
-    // A track the player reached on its own that can't play is skipped, as on the phone.
-    if (auto && planNext(true)) {
-      trackLog.w(`skipping: ${message}`, entry.track.videoId);
-      setTimeout(() => {
-        if (token === loadToken) void advance(true);
-      }, 1500);
-    }
+    if (auto) void goOnFrom(at, entry, token, error, autoplay);
   }
+}
+
+/** Songs the player may leave out in a row before it stops: past that it isn't the songs. */
+const MAX_SKIPS_IN_A_ROW = 10;
+const SKIP_AFTER_MS = 1500;
+/** How long music that stopped for want of a connection may start again by itself. */
+const WAIT_FOR_CONNECTION_MS = 10 * 60_000;
+let skipsInARow = 0;
+
+/**
+ * A song the player reached on its own wouldn't start. One that can't be played
+ * is left out, as on the phone. With no connection every song would fail the
+ * same way, and leaving them out would run through the whole queue and end in
+ * silence, so the player stays on this one and starts it when YouTube answers
+ * again. Anything the listener does meanwhile ends the wait (loadToken).
+ */
+async function goOnFrom(at: number, entry: QueueEntry, token: number, error: unknown, autoplay: boolean): Promise<void> {
+  const { videoId } = entry.track;
+  // About the address, not the song, and asking for more songs only confirms it.
+  if (error instanceof Error && error.name === 'BotCheckError') return;
+  if (!(await youtubeAnswers())) {
+    if (token !== loadToken) return;
+    trackLog.w('no connection; the song waits for it', videoId);
+    usePlayer.setState({ error: 'No connection. The music goes on when it’s back.' });
+    const until = Date.now() + WAIT_FOR_CONNECTION_MS;
+    for (let tries = 1; ; tries++) {
+      await connectionMayBeBack(retryDelaySec(tries));
+      if (token !== loadToken) return;
+      if (Date.now() > until) {
+        usePlayer.setState({ error: 'No connection. Press play when it’s back.' });
+        return;
+      }
+      if (await youtubeAnswers()) break;
+    }
+    if (token === loadToken) await startAt(at, { auto: true, autoplay });
+    return;
+  }
+  if (token !== loadToken) return;
+  if (++skipsInARow >= MAX_SKIPS_IN_A_ROW) {
+    trackLog.w(`stopping: ${skipsInARow} songs in a row wouldn't play`, videoId);
+    skipsInARow = 0;
+    return;
+  }
+  await new Promise((resolve) => setTimeout(resolve, SKIP_AFTER_MS));
+  if (token !== loadToken) return;
+  if (!planNext(true) && usePlayer.getState().autoplay) await refillAutoplay(true);
+  // With nothing to go on to, the error stays, with its reason.
+  if (token !== loadToken || !planNext(true)) return;
+  trackLog.w(`skipping: ${error instanceof Error ? error.message : String(error)}`, videoId);
+  await advance(true, autoplay);
+}
+
+/** Whether YouTube can be reached at all, whatever it thinks of any one song. */
+async function youtubeAnswers(): Promise<boolean> {
+  if (navigator.onLine === false) return false;
+  try {
+    // Only the phone's proxy lets the page read the answer; elsewhere that there is one is enough.
+    await fetch('https://www.youtube.com/generate_204', {
+      mode: config.native ? 'cors' : 'no-cors',
+      cache: 'no-store',
+      signal: AbortSignal.timeout(10_000),
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Waits [sec], or until the system says there is a connection, if that is sooner. */
+function connectionMayBeBack(sec: number): Promise<void> {
+  return new Promise((resolve) => {
+    const done = () => {
+      clearTimeout(timer);
+      window.removeEventListener('online', done);
+      resolve();
+    };
+    const timer = setTimeout(done, sec * 1000);
+    window.addEventListener('online', done);
+  });
 }
 
 type NextPlan = { kind: 'repeat-one' } | { kind: 'index'; queue: QueueEntry[]; index: number };
@@ -1731,6 +1805,8 @@ const MAX_QUEUED_AUTOPLAY = 10;
 /** How many songs "Start radio" queues (the phone's radio page). */
 const RADIO_LENGTH = 25;
 let refilling: Promise<void> | null = null;
+/** The song [refilling] is asking about. */
+let refillingFor: string | null = null;
 /** The track the last top-up was seeded from, so one track isn't asked about twice. */
 let autoplaySeed: string | null = null;
 /** Seeds that gave nothing new, so the same empty radio isn't asked for again. */
@@ -1761,7 +1837,10 @@ function refillAutoplay(force = false, anySeed = false): Promise<void> {
   }
   if (!playing || !seed || exhaustedSeeds.has(seed.videoId)) return Promise.resolve();
   if (!force && autoplaySeed === seed.videoId) return Promise.resolve();
+  // Still busy with the song before: its answer is no use here, so this one asks after it.
+  if (refilling && refillingFor !== seed.videoId) return refilling.then(() => refillAutoplay(force, anySeed));
   autoplaySeed = seed.videoId;
+  refillingFor = seed.videoId;
   refilling ??= (async () => {
     try {
       const { fetchRadio } = await import('@/data/music/api');
@@ -2228,6 +2307,7 @@ async function swapSourceUpgrade(
 }
 
 function applyTrack(track: LoadedTrack, from?: Track, aliasVideoIds?: string[]) {
+  skipsInARow = 0;
   const activeEntry = usePlayer.getState().queue[usePlayer.getState().index];
   const resolvedAliases = aliasVideoIds ?? (activeEntry?.track.videoId === track.videoId ? activeEntry.aliasVideoIds : undefined);
   const nowPlaying: NowPlaying = {

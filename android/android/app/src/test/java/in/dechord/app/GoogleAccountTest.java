@@ -47,6 +47,6 @@ public class GoogleAccountTest {
 
     @Test
     public void theFingerprintReadsAsGoogleCloudWritesIt() {
-        assertEquals("0A:FF:00:7B", GoogleAccountPlugin.fingerprint(new byte[] {0x0a, (byte) 0xff, 0, 0x7b}));
+        assertEquals("0A:FF:00:7B", GoogleApi.fingerprint(new byte[] {0x0a, (byte) 0xff, 0, 0x7b}));
     }
 }
