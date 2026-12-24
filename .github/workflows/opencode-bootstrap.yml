@@ -1,0 +1,44 @@
+name: OpenCode CLI bootstrap
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: opencode-bootstrap-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  install:
+    name: Install and verify OpenCode CLI
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout Dechord instructions
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install OpenCode CLI
+        run: npm install --global @opencode/cli
+
+      - name: Verify CLI
+        run: |
+          command -v opencode
+          opencode --version
+
+      - name: Publish bootstrap result
+        run: |
+          {
+            echo "## OpenCode CLI bootstrap"
+            echo "- CLI installed on the ephemeral GitHub Actions runner."
+            echo "- Version: $(opencode --version)"
+            echo "- Repository instructions: AGENTS.md, ROOM.md and .opencode/agents/ are available."
+            echo "- Provider authentication is not configured by this workflow."
+            echo "- No repository files were changed by the agent; this job only verifies installation."
+          } >> "$GITHUB_STEP_SUMMARY"
