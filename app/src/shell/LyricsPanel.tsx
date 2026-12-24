@@ -8,6 +8,7 @@ import { desktop } from '@/desktop';
 import { getBridge } from '@/extension/bridge';
 import { Menu, MenuHeader, MenuItem, MenuSeparator } from '@/components/Menu';
 import { LyricClock } from '@/lyrics/clock';
+import type { LyricsCredit } from '@/lyrics/credit';
 import { onUngrantedChange, ungrantedOrigins } from '@/lyrics/http';
 import type { LyricsResult, LyricsResultSource, SourceState } from '@/lyrics/repository';
 import {
@@ -672,6 +673,26 @@ const panel = 'group/panel relative isolate flex min-h-0 flex-1 flex-col overflo
 const fullSizes =
   '[--dechord-lyric-size:26px] min-[980px]:[--dechord-lyric-size:30px] min-[1320px]:[--dechord-lyric-size:36px] min-[1680px]:[--dechord-lyric-size:42px]';
 
+/** Whom the lyrics are from, under them, where the provider asks for it (lyrics/credit.ts). */
+export function LyricsCreditLine({ credit, full }: { credit: LyricsCredit; full: boolean }) {
+  const link = 'underline-offset-2 hover:underline pointer-coarse:inline-block pointer-coarse:py-2';
+  return (
+    <p className={`shrink-0 truncate pt-1 pb-2 type-[400_11px/14px] text-secondary pointer-coarse:py-0 ${full ? 'px-2.5' : 'px-4 text-center'}`}>
+      <a className={link} href={credit.from.url} target="_blank" rel="noreferrer">
+        Lyrics from {credit.from.name}
+      </a>
+      {credit.by && (
+        <>
+          {' · submitted by '}
+          <a className={link} href={credit.by.url} target="_blank" rel="noreferrer">
+            {credit.by.name}
+          </a>
+        </>
+      )}
+    </p>
+  );
+}
+
 type CommittedLyrics = {
   videoId: string;
   result: LyricsResult | null | undefined;
@@ -820,6 +841,7 @@ export function LyricsPanel({
           <p>None of the lyric providers has this song. Try another in the list above.</p>
         </div>
       )}
+      {hasTrack && !waitingForTrackOrLyrics && displayResult?.credit && <LyricsCreditLine credit={displayResult.credit} full={full} />}
     </div>
   );
 }

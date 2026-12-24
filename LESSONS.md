@@ -116,3 +116,29 @@ This is the durable technical learning log for Arena and ChatGPT. Record verifie
 - **Regression coverage:** `native.test.ts` (a lost first answer; a phone that never answers).
 - **Caveats:** the Devices workflow reports "Answers lost on the way to a page"; the cause is confirmed only if one shows up there.
 - **Evidence:** PR #17, Devices run 51427792674.
+
+### 2026-12-24 — An Android WebView may call a touch screen a mouse
+- **Area:** phone interface (`app/src/styles/global.css`, `app/src/shell/native.ts`).
+- **Symptom:** on the Android 14 emulator the ⋯ button on each song stayed hidden, as it does until a mouse hovers; on Android 16 it showed.
+- **Verified cause:** that WebView (Chrome 113) reports `pointer: fine, any-pointer: fine`, so `@media (pointer: coarse)` never applied.
+- **Fix / decision:** the Android app marks its page with `data-touch`, and the `pointer-coarse:` variant follows that too. In the app, don't ask a media query whether there is a finger.
+- **Regression coverage:** `native.test.ts`; the Devices workflow taps a song's ⋯ and reports what the WebView says of its pointer.
+- **Caveats:** seen in the emulator; what the OnePlus 7T's WebView says isn't known.
+- **Evidence:** PR #17, Devices runs 51505855131 and 51509092783.
+
+### 2026-12-24 — A failing song and a missing connection need different answers
+- **Area:** queue (`app/src/state/player.ts`), lyrics (`app/src/lyrics/repository.ts`).
+- **Symptom:** with the connection gone, the player ran through the whole queue and stopped; lyrics looked up then stayed "none" for twelve hours.
+- **Verified cause:** both took "couldn't ask" for "doesn't exist".
+- **Fix / decision:** the player keeps the song and waits for YouTube to answer, up to ten minutes; at most ten songs in a row are skipped. "No lyrics" is believed for two minutes and asked again when the connection is back.
+- **Regression coverage:** `playerQueue.test.ts`, `fallback.test.ts`.
+- **Caveats:** a downloaded song further down the queue isn't played instead.
+- **Evidence:** PR #17, commits `19bbbdf`, `25c5325`.
+
+### 2026-12-24 — A Java unit test must not load Play services classes
+- **Area:** Android build.
+- **Symptom:** the Android run on `d0d4aed` failed in its unit tests, after compiling.
+- **Likely cause, from reading the source:** the test called a helper in `GoogleAccountPlugin`, whose static fields build Google Play services objects as the class loads, and those need Android itself. The run's own message couldn't be read then; it passed once the helper had moved.
+- **Fix / decision:** the helper moved to a class that needs only the JDK. `scripts/gradle-ci.sh` puts Gradle's reason on the run's page, where agents without log access can read it.
+- **Evidence:** PR #17, runs 51505855200 (failed) and 51509092725 (passed).
+

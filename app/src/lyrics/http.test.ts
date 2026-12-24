@@ -56,6 +56,48 @@ describe('lyricsGet without the extension', () => {
     expect(await lyricsGet('https://genius.com/x', { route: 'extension' })).toBeNull();
   });
 
+  it('tells LRCLIB who is asking, and nobody else', async () => {
+    const fetched = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response('body'));
+    await lyricsGet('https://lrclib.net/api/get');
+    await lyricsGet('https://lrc.red/search.json');
+    expect(fetched.mock.calls[0]![1]!.headers).toMatchObject({ 'Lrclib-Client': 'Dechord (https://github.com/densan24/Dechord)' });
+    expect(fetched.mock.calls[1]![1]!.headers).not.toHaveProperty('Lrclib-Client');
+    fetched.mockRejectedValue(new TypeError('Failed to fetch'));
+    await lyricsGet('https://lrclib.net/api/get');
+    expect(request.mock.calls[0]![0].headers).toHaveProperty('Lrclib-Client');
+  });
+
+  describe('a host that says to come back later', () => {
+    beforeEach(() => void vi.useFakeTimers());
+    afterEach(() => void vi.useRealTimers());
+
+    it('isn’t asked again until then, by any route', async () => {
+      const fetched = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response('', { status: 429, headers: { 'Retry-After': '60' } }));
+      expect(await lyricsGet('https://lrclib.net/api/get')).toBeNull();
+      fetched.mockImplementation(async () => new Response('body'));
+      vi.advanceTimersByTime(59_000);
+      expect(await lyricsGet('https://lrclib.net/api/search')).toBeNull();
+      expect(await lyricsGet('https://lrclib.net/api/search', { route: 'extension' })).toBeNull();
+      expect(fetched).toHaveBeenCalledTimes(1);
+      expect(request).not.toHaveBeenCalled();
+      expect(await lyricsGet('https://lrc.red/search.json')).toBe('body');
+      // The wait, and at most a third more.
+      vi.advanceTimersByTime(20_000);
+      expect(await lyricsGet('https://lrclib.net/api/search')).toBe('body');
+    });
+
+    it('is heard through the app too, and a host that is only down is asked again', async () => {
+      request.mockResolvedValueOnce({ status: 503, data: '', headers: { 'Retry-After': '10' } } as never);
+      expect(await lyricsGet('https://genius.com/x', { route: 'extension' })).toBeNull();
+      expect(await lyricsGet('https://genius.com/x', { route: 'extension' })).toBeNull();
+      expect(request).toHaveBeenCalledTimes(1);
+      vi.advanceTimersByTime(14_000);
+      request.mockResolvedValueOnce({ status: 503, data: '' });
+      expect(await lyricsGet('https://genius.com/x', { route: 'extension' })).toBeNull();
+      expect(await lyricsGet('https://genius.com/x', { route: 'extension' })).toBe('body');
+    });
+  });
+
   it('is a plain miss in a browser', async () => {
     delete win.Capacitor;
     expect(await lyricsGet('https://lyrics.kugou.com/search', { route: 'extension' })).toBeNull();

@@ -21,6 +21,25 @@ const adb = (...args) => execFileSync('adb', args, { encoding: 'utf8', maxBuffer
 const shell = (command) => adb('shell', command).trim();
 const shot = (name) => writeFileSync(`${shots}/${name}.png`, execFileSync('adb', ['exec-out', 'screencap', '-p'], { maxBuffer: 1 << 26 }));
 
+/** What Android says about each time the app's process ended, newest first, and its last crashes. */
+function endings() {
+  const quietly = (command) => {
+    try {
+      return shell(command);
+    } catch (error) {
+      return String(error);
+    }
+  };
+  const exits = quietly(`dumpsys activity exit-info ${APP}`)
+    .split('\n')
+    .filter((line) => /timestamp=|reason=|description=/.test(line))
+    .map((line) => line.trim());
+  const why = quietly('logcat -d -v time').split('\n').filter((line) => /(Killing|Process) \d*:?.*in\.dechord\.app|in\.dechord\.app.*(has died|crash)|webview.*(changed|updated|replaced)|Force stopping/i.test(line));
+  return [...exits.slice(0, 12), ...why.slice(-12), quietly('logcat -b crash -d -t 60')].join('\n').slice(0, 6000);
+}
+// Ahead of page.mjs's own, which ends the script.
+process.prependListener('uncaughtException', () => note('How the app ended', endings(), 'error'));
+
 const results = [];
 async function check(name, run) {
   try {
@@ -123,6 +142,18 @@ const about = {
   pointer: await page.run(() => ['pointer: coarse', 'pointer: fine', 'any-pointer: coarse', 'any-pointer: fine', 'hover: hover'].filter((q) => matchMedia(`(${q})`).matches).join(', ')),
 };
 note('Device', JSON.stringify(about));
+
+// Once, on Android 14, the app was gone seconds after its first start. A repeat
+// is a failure with Android's reason beside it; the rest is still worth running.
+await check('stays open after its first start', async () => {
+  for (let i = 0; i < 20 && !page.gone; i++) await sleep(500);
+  if (!page.gone) return;
+  const reason = page.gone;
+  note('How the first start ended', endings(), 'error');
+  shell(`am start -W -n ${APP}/.MainActivity`);
+  await connect({ real: true });
+  throw new Error(reason);
+});
 
 // Liked songs to play from, so there is a queue to skip through.
 const SONGS = [
@@ -575,6 +606,27 @@ await check('the YouTube account: signed out, and the sign-in button reaches Goo
 // Pages whose first call to the phone got no answer (askForProxy in app/src/shell/native.ts).
 const lost = page.lines.filter((l) => l.text.includes('did not answer')).map((l) => `${(l.at / 1000).toFixed(1)} ${l.text}`);
 note('Answers lost on the way to a page', lost.join('\n') || 'none');
+
+// As on the day it is installed: nothing stored, nothing warmed up.
+await check('starts afresh six times out of six', async () => {
+  const took = [];
+  for (let i = 0; i < 6; i++) {
+    shell(`pm clear ${APP}`);
+    const since = Date.now();
+    shell(`am start -W -n ${APP}/.MainActivity`);
+    try {
+      await connect({ real: true });
+      await page.until(() => window.dechordNative === true && !!document.querySelector('#scrollable-page h1, #scrollable-page input'), [], 30_000, 'the first page');
+      took.push(`${((Date.now() - since) / 1000).toFixed(1)}s`);
+      await sleep(4000);
+      expect(!page.gone, page.gone);
+    } catch (error) {
+      note(`How start ${i + 1} ended`, endings(), 'error');
+      throw new Error(`start ${i + 1}: ${error.message}`);
+    }
+  }
+  return took.join(' ');
+});
 
 const failed = results.filter((r) => r.startsWith('FAIL')).length;
 note(`Android ${about.android}: ${results.length - failed} of ${results.length} checks passed`, results.join('\n'), failed ? 'error' : 'notice');

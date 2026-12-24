@@ -1,4 +1,5 @@
 import { isInstrumentalNotice, withBackgroundVocals, type LyricLine } from './model';
+import { creditOfSource, type LyricsCredit } from './credit';
 import { lyricsGet } from './http';
 import { parseSavedLyrics, type Parsed } from './parse';
 import * as providers from './providers';
@@ -46,6 +47,8 @@ export interface LyricsResult {
   rawFormat?: 'ttml' | 'lrc';
   wordSynced: boolean;
   synced: boolean;
+  /** Shown under the lyrics, where the provider asks for it. */
+  credit?: LyricsCredit;
 }
 
 /** One provider's part in a lookup, for the provider picker. */
@@ -92,6 +95,7 @@ function toResult(source: LyricsResultSource, parsed: Parsed): LyricsResult {
     rawFormat,
     wordSynced: lines.some((l) => l.words.length),
     synced: lines.some((l) => l.timeMs > 0 || l.words.length),
+    ...(parsed.credit && { credit: parsed.credit }),
   };
 }
 
@@ -113,6 +117,7 @@ export function setPeerLyrics(peer: PeerLyrics | null) {
 
 /** A result built from lines another device already found and cleaned up. */
 export function sharedResult(source: LyricsSourceId, label: string, lines: LyricLine[]): LyricsResult {
+  const credit = creditOfSource(source);
   return {
     source,
     label,
@@ -120,6 +125,7 @@ export function sharedResult(source: LyricsSourceId, label: string, lines: Lyric
     ttml: writeTtml(lines),
     wordSynced: lines.some((l) => l.words.length),
     synced: lines.some((l) => l.timeMs > 0 || l.words.length),
+    ...(credit && { credit }),
   };
 }
 

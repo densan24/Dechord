@@ -1,3 +1,4 @@
+import { readCredit, type LyricsCredit } from './credit';
 import {
   line,
   lineAlignments,
@@ -398,6 +399,8 @@ export interface Parsed {
   ttml: string | null;
   /** The original `.lrc` document, when the provider sent LRC directly. */
   lrc?: string | null;
+  /** Whom the provider asks to be thanked. */
+  credit?: LyricsCredit;
 }
 
 /** Turns any provider's body into lines (and keeps a TTML or LRC original). */
@@ -423,7 +426,13 @@ export function parseProvider(raw: string): Parsed | null {
 }
 
 /** Parses a locally saved sidecar lyrics file (`.ttml` or `.lrc`). */
-export function parseSavedLyrics(ext: 'ttml' | 'lrc', content: string): Parsed | null {
+export function parseSavedLyrics(ext: 'ttml' | 'lrc', saved: string): Parsed | null {
+  const { content, credit } = readCredit(saved);
+  const parsed = parseSavedDocument(ext, content);
+  return parsed && credit ? { ...parsed, credit } : parsed;
+}
+
+function parseSavedDocument(ext: 'ttml' | 'lrc', content: string): Parsed | null {
   const trimmed = content.replace(/^\uFEFF/, '').trim();
   if (!trimmed) return null;
   if (ext === 'ttml') {
