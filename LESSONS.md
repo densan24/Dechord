@@ -145,9 +145,9 @@ This is the durable technical learning log for Arena and ChatGPT. Record verifie
 ### 2026-12-24 — A new wallpaper ends the song in an app whose page is the player
 - **Area:** Android shell (`AndroidManifest.xml`, `MainActivity.java`).
 - **Symptom:** on the Android 14 emulator the app lost its page seconds after its first start, twice, with no crash and no ended process on record.
-- **Cause:** Android builds an activity anew for every change of configuration its manifest doesn't claim, and with it the WebView and whatever plays in it. Capacitor's own list leaves out font size, display size and `assetsPaths`: from Android 12 a new wallpaper recolours the system, which counts as the last. That this is also what happened at the first start is likely, not confirmed: Android had just finished updating its WebView.
-- **Fix / decision:** the manifest claims them all. `assetsPaths` can be named since API 36 and is honoured from Android 12, as it was the same bit then. The WebView's text size is set by hand when the font size changes.
+- **Cause:** Android builds an activity anew for every change of configuration its manifest doesn't claim, and with it the WebView and whatever plays in it. Capacitor's own list leaves out font size, display size and `assetsPaths`: from Android 12 a new wallpaper recolours the system, which counts as the last. At the first start Android was finishing the update of its WebView, which counts as the same change. The page has stayed since the manifest claims it, so that is the likely cause there; the first-start check prints which changes came.
+- **Fix / decision:** the manifest claims them all. `assetsPaths` can be named since API 36 and works on Android 14 and 16; it was the same bit in Android 12, where it is untested. The WebView's text size is set by hand when the font size changes.
 - **Regression coverage:** the Devices workflow, "a song plays on while the phone's look changes".
 - **Caveats:** Android can still end the app for want of memory.
-- **Evidence:** PR #17, Devices runs 51509092783 and 51514395704.
+- **Evidence:** PR #17, Devices runs 51509092783 and 51514395704 (page lost), 51518059693 (all 38 checks passed on Android 14).
 

@@ -35,7 +35,7 @@ The race, as on the phone:
 | KuGou, Genius, music.apple.com and amp-api (Apple artist/motion art) | none | extension |
 | translate.googleapis.com (am-lyrics' translation) | `*` | direct |
 
-## What each provider asks (read 2026-12-23)
+## What each provider asks (read 2026-12-24)
 
 "Answers" is one request to each host from a server on the internet, not from a phone or the app.
 

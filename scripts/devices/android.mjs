@@ -21,15 +21,16 @@ const adb = (...args) => execFileSync('adb', args, { encoding: 'utf8', maxBuffer
 const shell = (command) => adb('shell', command).trim();
 const shot = (name) => writeFileSync(`${shots}/${name}.png`, execFileSync('adb', ['exec-out', 'screencap', '-p'], { maxBuffer: 1 << 26 }));
 
+const quietly = (command) => {
+  try {
+    return shell(command);
+  } catch (error) {
+    return String(error);
+  }
+};
+
 /** What Android says about each time the app's process ended, newest first, and its last crashes. */
 function endings() {
-  const quietly = (command) => {
-    try {
-      return shell(command);
-    } catch (error) {
-      return String(error);
-    }
-  };
   const exits = quietly(`dumpsys activity exit-info ${APP}`)
     .split('\n')
     .filter((line) => /timestamp=|reason=|description=/.test(line))
@@ -136,6 +137,7 @@ async function connect({ real = false } = {}) {
 }
 
 adb('install', '-r', '-g', apk);
+shell('logcat -b events -c');
 shell(`am start -W -n ${APP}/.MainActivity`);
 await connect({ real: true });
 const about = {
@@ -152,7 +154,7 @@ note('Device', JSON.stringify(about));
 // is a failure with Android's reason beside it; the rest is still worth running.
 await check('stays open after its first start', async () => {
   for (let i = 0; i < 20 && !page.gone; i++) await sleep(500);
-  if (!page.gone) return `changes so far: ${changes().map((bits) => `0x${bits.toString(16)}`).join(' ') || 'none'}`;
+  if (!page.gone) return `changes since its start: ${changes().map((bits) => `0x${bits.toString(16)}`).join(' ') || 'none'}`;
   const reason = page.gone;
   note('How the first start ended', endings(), 'error');
   shell(`am start -W -n ${APP}/.MainActivity`);
@@ -243,6 +245,23 @@ const heardKeys = () => page.run(() => {
   return window.__keys;
 });
 
+const clock = () => shell("date '+%m-%d %H:%M:%S.000'");
+/**
+ * Whether a press since then got as far as the app, by the app's own log. A locked
+ * phone throws away a touch it takes for an accident, and its record of those goes in a note.
+ */
+function reachedTheApp(since, what) {
+  const log = quietly(`logcat -v time -t '${since}'`).split('\n');
+  const received = log.some((line) => line.includes('Notifying listeners for event mediaAction'));
+  note(`A press the page never heard  ${what}`, [
+    received ? 'the app received it' : 'Android never gave it to the app',
+    ...quietly('dumpsys power').split('\n').filter((line) => /mWakefulness=|mHoldingDisplay/.test(line)),
+    ...log.filter((line) => /falsing|mediaAction|MediaSession|Keyguard|in\.dechord\.app/i.test(line)).slice(-12),
+    quietly('dumpsys activity service com.android.systemui/.SystemUIService FalsingManager').slice(-2200),
+  ].join('\n'), 'warning');
+  return received;
+}
+
 async function pressAll(where, show) {
   let buttons = null;
   await heardKeys();
@@ -256,11 +275,20 @@ async function pressAll(where, show) {
       buttons = now;
     }
     const { left, top, right, bottom } = buttons[which];
-    tap(buttons[which]);
-    try {
-      await eventually(heardKeys, (keys) => keys.length > from, `the ${wanted} press should have reached the page`);
-    } catch {
-      throw new Error(`the ${wanted} press never reached the app (button at ${left},${top} to ${right},${bottom}${moved})`);
+    for (let again = false; ; again = true) {
+      const since = clock();
+      tap(buttons[which]);
+      try {
+        await eventually(heardKeys, (keys) => keys.length > from, `the ${wanted} press should have reached the page`);
+        break;
+      } catch {
+        const received = reachedTheApp(since, `${where} ${wanted}`);
+        // Android's own doing on a locked phone, where the owner presses again. Anywhere else, or twice, it is a fault.
+        if (received || again || where !== 'Lock screen') {
+          throw new Error(`the ${wanted} press ${received ? 'reached the app but not its page' : 'never reached the app'} (button at ${left},${top} to ${right},${bottom}${moved})`);
+        }
+        moved += ', at the second press: Android kept the first from the app';
+      }
     }
     const heard = (await heardKeys()).slice(from);
     expect(heard.join() === wanted, `the app heard ${heard}, not ${wanted}`);
@@ -305,6 +333,7 @@ async function pressAll(where, show) {
     await eventually(title, (t) => t !== was, 'the song before it should be on');
     await isPlaying();
   });
+  return buttons;
 }
 
 if (playing) {
@@ -387,10 +416,28 @@ if (playing) {
       await isPlaying();
     }
   });
-  await pressAll('Lock screen', async () => {
+  const buttons = await pressAll('Lock screen', async () => {
     shell('input keyevent KEYCODE_WAKEUP');
     await sleep(2500);
   });
+  if (buttons) {
+    await check('Lock screen: of twenty presses of play and pause, the app loses none', async () => {
+      const lost = [];
+      for (let i = 1; i <= 20; i++) {
+        const from = (await heardKeys()).length;
+        const since = clock();
+        tap(buttons.toggle);
+        await sleep(1800);
+        const heard = (await heardKeys()).length - from;
+        expect(heard <= 1, `press ${i} counted ${heard} times`);
+        if (heard) continue;
+        expect(!reachedTheApp(since, `Lock screen, press ${i} of 20`), `press ${i} reached the app but not its page`);
+        lost.push(i);
+      }
+      expect(lost.length <= 5, `Android kept ${lost.length} from the app: ${lost.join()}`);
+      return lost.length ? `Android kept ${lost.length} from the app: ${lost.join()}` : 'Android let all of them through';
+    });
+  }
   note('The stand-in', `${youtube.refused} ranges refused\n${youtube.players.join('\n')}\n${[...youtube.errors].join('\n')}`);
   shell('input keyevent KEYCODE_WAKEUP');
   shell('wm dismiss-keyguard');
