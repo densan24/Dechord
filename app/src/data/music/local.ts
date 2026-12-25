@@ -85,6 +85,31 @@ export function onLibraryChange(listener: () => void): () => void {
   return () => listeners.delete(listener);
 }
 
+export function librarySnapshot() {
+  const current = load();
+  return {
+    likes: [...current.likes],
+    history: [...current.history],
+    playlists: current.playlists.map((entry) => ({ ...entry, tracks: [...entry.tracks] })),
+    saved: [...current.saved],
+    cards: [...current.cards],
+    disliked: [...current.disliked],
+  };
+}
+
+/** Applies an account merge without routing it through device mutation methods. */
+export function applyLibrarySnapshot(snapshot: ReturnType<typeof librarySnapshot>) {
+  state = {
+    likes: [...snapshot.likes],
+    history: [...snapshot.history],
+    playlists: snapshot.playlists.map((entry) => ({ ...entry, tracks: [...entry.tracks] })),
+    saved: [...snapshot.saved],
+    cards: [...snapshot.cards],
+    disliked: [...snapshot.disliked],
+  };
+  save();
+}
+
 export function likedTracks(): Track[] {
   return [...load().likes];
 }

@@ -95,11 +95,17 @@ export class RecoveryBudget {
   private total = 0;
   private heardSec = 0;
 
-  next(): RecoveryStep {
+  /**
+   * [early] marks a failure in the first seconds of a cold start: retrying the
+   * same refused client repeats the opening a few seconds over and over, so
+   * move to the next client at once and keep the position.
+   */
+  next(early = false): RecoveryStep {
     this.inARow++;
     this.total++;
     this.heardSec = 0;
     if (this.inARow > MAX_IN_A_ROW || this.total > MAX_PER_TRACK) return 'give-up';
+    if (early) this.inARow = Math.max(this.inARow, SAME_CLIENT_TRIES + 1);
     return this.inARow <= SAME_CLIENT_TRIES ? 'same-client' : 'next-client';
   }
 

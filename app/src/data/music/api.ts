@@ -20,6 +20,8 @@ import { accountPlaylistId } from '@/account/google';
 import { asRecord, bestThumbnail, findOne, type Raw } from '@/data/music/yt/client';
 import * as yt from '@/data/music/yt/source';
 import * as local from './local';
+import { lastFmGuidance } from './lastfm';
+import { isUnwantedCandidate, rankCandidates } from '@/playback/queue/quality';
 import { LIBRARY_SECTIONS, type LibrarySection } from './library';
 import type {
   AlbumPage,
@@ -604,17 +606,20 @@ export interface Radio {
 }
 
 /**
- * YouTube's watch queue for [videoId]. Signed out this is the same anonymous
- * radio Dechord asked YouTube Music for; it needs no account and no region.
- * Tracks the listener disliked on this device are left out.
+ * YouTube's watch queue for [videoId], cleaned of AI/spam uploads and ordered
+ * by Last.fm similarity when a key is set. Disliked tracks are left out.
+ * The Last.fm request runs alongside YouTube's and never blocks the station.
  */
-export async function fetchRadio(videoId: string): Promise<Radio> {
+export async function fetchRadio(videoId: string, seed?: Track | null): Promise<Radio> {
+  const knownSeed = seed ?? local.history().find((track) => track.videoId === videoId) ?? null;
+  const guidance = knownSeed ? lastFmGuidance(knownSeed).catch(() => null) : Promise.resolve(null);
   const result = await yt.radio(videoId);
-  const disliked = new Set(
-    [...local.likedTracks(), ...local.history()].filter((track) => local.isDisliked(track.videoId)).map((track) => track.videoId),
-  );
+  const disliked = new Set(local.librarySnapshot().disliked);
+  const clean = result.rows
+    .filter((row) => !disliked.has(row.track.videoId))
+    .filter((row) => !isUnwantedCandidate(row.track, knownSeed));
   return {
-    candidates: result.rows.filter((row) => !disliked.has(row.track.videoId)),
+    candidates: knownSeed ? rankCandidates(clean, knownSeed, await guidance) : clean,
     seedIsVideo: true,
   };
 }

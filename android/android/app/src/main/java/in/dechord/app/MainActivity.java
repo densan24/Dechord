@@ -30,7 +30,8 @@ import com.getcapacitor.BridgeActivity;
  * 2. Register the plugin that tells the page the proxy's port.
  * 3. Register DechordMediaPlugin, which drives the lock screen / notification
  *    media controls (PlaybackService).
- * 4. Register GoogleAccountPlugin, the optional YouTube account.
+ * 4. Register GoogleAccountPlugin, the optional YouTube account, and
+ *    FirebaseAccountPlugin, the Dechord account shared with Windows.
  */
 public class MainActivity extends BridgeActivity {
 
@@ -42,6 +43,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(DechordProxyPlugin.class);
         registerPlugin(DechordMediaPlugin.class);
         registerPlugin(GoogleAccountPlugin.class);
+        registerPlugin(FirebaseAccountPlugin.class);
         super.onCreate(savedInstanceState);
         fontScale = getResources().getConfiguration().fontScale;
         // Capacitor turns this on for every build. Outside a debug build a cable
