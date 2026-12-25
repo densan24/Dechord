@@ -2,6 +2,8 @@ import { SiDiscord, SiSpotify, SiYoutubemusic } from 'react-icons/si';
 import { MdOutlineExtension } from 'react-icons/md';
 import { History, Sparkles } from 'lucide-react';
 import { GoogleAccountSettings } from '@/account/GoogleAccountControls';
+import { CloudSyncControls } from '@/account/CloudSyncControls';
+import { LastFmControls } from '@/account/LastFmControls';
 import { config } from '@/config';
 import { PageHeader } from '@/components/PageHeader';
 import { PrefetchLink } from '@/components/PrefetchLink';
@@ -48,8 +50,10 @@ export default function AccountSettingsPage() {
     <div className={settingsUi.centered}>
       <PageHeader title="Account & Integrations" back fallback="/settings" />
       <div className={settingsUi.body}>
-        {config.native && <GoogleAccountSettings />}
-        <section className={`${settingsUi.group} ${config.native ? 'mt-5' : ''}`}>
+        <CloudSyncControls />
+        <div className="mt-5"><LastFmControls /></div>
+        {config.native && <div className="mt-5"><GoogleAccountSettings /></div>}
+        <section className={`${settingsUi.group} mt-5`}>
           {!config.native && (
             <div className={settingsUi.integration}>
               <Glyph Icon={SiYoutubemusic} color="#ffffff" ink="#ff0033" />

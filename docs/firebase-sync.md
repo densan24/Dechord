@@ -1,0 +1,71 @@
+# Dechord Firebase account sync
+
+## Choice
+
+Dechord uses Firebase Authentication and Cloud Firestore for one account across Windows and Android.
+
+- Android signs in with Google Play services through `FirebaseAccountPlugin` and hands
+  the Google ID token to the page. The page exchanges it with Firebase Web Auth
+  (`signInWithCredential`), so both platforms share one Firebase UID without a
+  WebView sign-in, a service-account key, or a native Firebase SDK.
+- Desktop and browser use Firebase Web Auth with a Google popup.
+- Firestore stores account-owned library metadata only.
+- Downloads, downloaded media, cached streams, thumbnails and local caches remain device-local.
+
+## Firebase setup needed
+
+- Firebase Authentication: enable the Google provider.
+- Cloud Firestore: create a database (production or named-region mode).
+- Firebase Authentication settings: authorize the Google OAuth client that mints the
+  Android ID token (`default_web_client_id` in `strings.xml`) for this Firebase project,
+  and add the Windows/browser origin to Authorized domains.
+- Firestore security rules must restrict each user to their own documents.
+- Public web config lives in `app/src/firebase.ts` and is not a secret.
+
+`google-services.json` is not needed by this implementation: the Android plugin uses
+Google Play services' `Identity.getSignInClient()` (`GetSignInIntentRequest` with the
+public web client ID) to obtain a Google ID token, and Firebase Web Auth handles the
+credential exchange. If Firebase Web Auth reports `auth/invalid-credential` on Android,
+the Google OAuth client and SHA-1 of the installed APK are not registered for the
+Firebase project's Google provider.
+
+## Data model
+
+Each user owns `users/{uid}/library/main` containing:
+
+- liked tracks
+- disliked track IDs
+- play history
+- local Dechord playlists
+- saved playlist cards
+- deletion tombstones and an updated timestamp
+
+Fields never contain local file paths or device-only track ids (`disk:`, `src:`,
+`dechord-local://`).
+
+## Migration and scope
+
+Sync is opt-in. Turning it on records a local baseline of the existing library; only
+changes made after that moment (new likes, history, playlists, saved lists, dislikes and
+deletions) are uploaded. Pre-account library entries stay on the device where they were
+made and are never pushed to another device. Both devices merge post-account changes in
+real time through Firestore, and a dislike wins over a like from the other device.
+
+Signing out or pausing sync keeps both local and cloud data intact; nothing is deleted.
+
+## Security
+
+Use authenticated Firestore rules so a user can read/write only `users/{uid}`:
+
+```text
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /users/{uid}/{document=**} {
+      allow read, write: if request.auth != null && request.auth.uid == uid;
+    }
+  }
+}
+```
+
+Do not commit a Firebase service-account key or private credentials. The public web config is not a secret.

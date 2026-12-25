@@ -16,6 +16,8 @@ const router = createBrowserRouter(routes);
  */
 void installNativeShell().then(() => {
   void checkGoogle();
+  // Firebase is only needed when an account is present; keep it out of the first paint.
+  void import('@/account/cloudSyncSession').then(({ startCloudSyncSession }) => startCloudSyncSession());
   createRoot(document.getElementById('root')!).render(
     <StrictMode>
       <QueryClientProvider client={queryClient}>

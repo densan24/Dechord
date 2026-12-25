@@ -1009,7 +1009,7 @@ export const usePlayer = create<PlayerState>()((set, get) => ({
     intent();
     try {
       const { fetchRadio } = await import('@/data/music/api');
-      const { candidates, seedIsVideo } = await fetchRadio(track.videoId);
+      const { candidates, seedIsVideo } = await fetchRadio(track.videoId, track);
       const now = get();
       // Cancelled or moved on while the station loaded: no longer wanted.
       if (myRadioToken !== radioToken || !now.radioActive || now.queue[now.index]?.track.videoId !== track.videoId) return;
@@ -1848,7 +1848,7 @@ function refillAutoplay(force = false, anySeed = false): Promise<void> {
   refilling ??= (async () => {
     try {
       const { fetchRadio } = await import('@/data/music/api');
-      const { candidates, seedIsVideo } = await fetchRadio(seed.videoId);
+      const { candidates, seedIsVideo } = await fetchRadio(seed.videoId, seed);
       const current = usePlayer.getState();
       const extra = extendStation(
         current.queue.map((e) => e.track),

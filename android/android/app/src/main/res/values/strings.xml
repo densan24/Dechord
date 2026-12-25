@@ -4,4 +4,6 @@
     <string name="title_activity_main">Dechord</string>
     <string name="package_name">in.dechord.app</string>
     <string name="custom_url_scheme">in.dechord.app</string>
+    <!-- Public OAuth client ID used to mint the Google ID token for Firebase Auth. -->
+    <string name="default_web_client_id">471641439954-t3mu80nq552cocu9gtccsjostu6e1qb3.apps.googleusercontent.com</string>
 </resources>

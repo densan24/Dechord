@@ -1568,17 +1568,25 @@ export class YouTubeEngine {
     this.pendingRecovery = null;
     // One recovery at a time: later errors from the same stream are echoes.
     this.current = null;
-    const step = this.budget.next();
     const atSec = this.audio.currentTime;
+    const play = !this.audio.paused;
+    // Hold the position before Shaka empties the element: an empty element
+    // reports 0:00, which would replay the first few seconds on each recovery.
+    this.between ??= { sec: atSec, play };
+    const step = this.budget.next(atSec < 15);
     trackLog.w(`stream lost (${why}); ${step === 'same-client' ? 'asking for fresh URLs' : step}; ${this.whereabouts()}`, current.videoId);
     if (step === 'give-up') return this.giveUp(current.videoId, new Error(STOPPED), atSec);
     if (step === 'next-client') excludeClient(current.videoId, current.client, why, current.signed);
-    this.resume(asked, { startSec: atSec, autoplay: !this.audio.paused }, { newVisitor: newVisitor && step === 'same-client' });
+    this.resume(asked, { startSec: atSec, autoplay: play }, { newVisitor: newVisitor && step === 'same-client' });
   }
 
   private resume(asked: { videoId: string; options: LoadOptions }, at: { startSec: number; autoplay: boolean }, how: Resume) {
+    // Keep any seek or play/pause the listener made while the URLs were being fetched.
+    const position = this.placeSec(at.startSec);
+    const play = this.between ? this.between.play : at.autoplay;
+    this.between = { sec: position, play };
     // YouTube's own copy again, whatever the addons were still looking for: a recovery isn't the time to change source.
-    const options: LoadOptions = { ...asked.options, ...at, youtubeOnly: true };
+    const options: LoadOptions = { ...asked.options, ...at, startSec: position, autoplay: play, youtubeOnly: true };
     const loading = this.loadTrack(asked.videoId, options, how);
     const generation = this.generation;
     loading

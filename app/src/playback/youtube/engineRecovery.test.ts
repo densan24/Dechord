@@ -332,6 +332,20 @@ describe('a stream refused mid-track', () => {
     expect(recovered).toHaveBeenCalledTimes(2);
   });
 
+  it('does not replay the opening a few times when a cold stream is refused at 3-5s', async () => {
+    const { audio, shaka, recovered, fatal } = await playing();
+    await listen(audio, 4);
+    shaka.emitError(http(403));
+    await settle();
+    // The position is carried across the empty element, and a refused cold
+    // client is left at once instead of replaying its first seconds twice more.
+    expect(fake.loadedAt).toEqual([0, 4]);
+    expect(youtube.excluded).toEqual(['VISIONOS']);
+    expect(audio).toMatchObject({ currentTime: 4, paused: false });
+    expect(recovered).toHaveBeenCalledTimes(1);
+    expect(fatal).not.toHaveBeenCalled();
+  });
+
   it('ends in an error that knows where it stopped when nothing will serve the track', async () => {
     const { audio, shaka, fatal } = await playing();
     await listen(audio, 40);

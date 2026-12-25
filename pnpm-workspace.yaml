@@ -12,6 +12,7 @@ minimumReleaseAgeExclude:
 # the browser never runs it. pnpm in CI (Cloudflare Pages) fails on any
 # unapproved install script, so it is declined here, explicitly.
 allowBuilds:
+  '@firebase/util': true
   protobufjs: false
   # The desktop app (desktop): esbuild's postinstall checks its native
   # binary; electron-winstaller's is for Squirrel installers, which the

@@ -50,6 +50,8 @@ const APP_ORIGIN = `${APP_SCHEME}://dechord`;
 const DEV_ORIGIN = 'http://localhost:5173';
 const DEV = process.argv.includes('--dev');
 const PAGE_ORIGIN = DEV ? DEV_ORIGIN : APP_ORIGIN;
+/** Firebase Auth's popup endpoint; allowed to open as a real popup (see createMainWindow). */
+const FIREBASE_AUTH_HANDLER = 'https://dechord-14869.firebaseapp.com/__/auth/handler';
 
 const RENDERER_DIR = join(__dirname, '..', 'renderer');
 
@@ -303,7 +305,13 @@ function createMainWindow(): void {
   mainWindow.on('unmaximize', broadcastWindowState);
 
   // Sign-ins open in the app's own browser; every other link in the system's.
+  // Firebase's Google popup needs its own small window with an opener so it can
+  // hand the credential back to the Dechord Account page; denying it makes
+  // signInWithPopup fail with auth/popup-blocked.
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
+    if (url.startsWith(FIREBASE_AUTH_HANDLER)) {
+      return { action: 'allow', overrideBrowserWindowOptions: { width: 480, height: 680, autoHideMenuBar: true, parent: mainWindow ?? undefined } };
+    }
     if (opensInApp(url)) openBrowserWindow(url, mainWindow);
     else openExternally(url);
     return { action: 'deny' };
