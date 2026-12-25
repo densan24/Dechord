@@ -57,6 +57,10 @@ Phase 3, 2026-10-15. Chromium 145 (Playwright's build) and Firefox 158, both wit
 - YouTube.js keeps the session, visitor included, in IndexedDB (`innertube_session_data`) for good. An unlucky install therefore had every song cut off, restarts included. The old answer was to skip VISIONOS for ten minutes and go to WEB and MWEB, which stop at 60–70 s themselves (below).
 - This is read from others' measurements and from the code, not yet from a log of an affected PC. The track log now says it outright: "asking YouTube for a new visitor: VISIONOS's URLs stop after about a minute".
 
+**Why a music video stops at ~30 s and a song at ~60 s.** The cutoff is a byte wall, not a timer: googlevideo refuses any range past about the first megabyte of a capped URL. A quiet Opus audio stream (~130–160 kbit/s) takes ~55–65 s to use that much; a higher-bitrate music-video audio stream (~250–350 kbit/s) reaches it in ~25–35 s. So the same experiment looks like "MVs stop at 30 seconds, others at 60 seconds". Other projects measured the same fixed byte wall (mixmusic #1333: 1,099,306 bytes at 133 kbit/s ≈ 66 s, 499,447 bytes at 53 kbit/s ≈ 75 s; OpenTubeX #4325: 4 MiB of itag 303 and 8 MiB of itag 399).
+
+**When every VISIONOS visitor is capped.** Drawing up to three new visitors usually finds a clean one, but on an address YouTube puts heavily in the experiment every draw can still be capped. `resolveStream.ts` then asks the tokenless **TV (`TVHTML5`)** client before starting the track: TV's direct URLs have not shown the 52227522 cap (volturra/vibecast #11/#13 measured this against live YouTube, 2026-12-19). `resolver.ts` also checks every adaptive format for the experiment mark, and `engine.ts` never picks up a recovery on URLs already known to be capped, so a 30 s cutoff moves to the next client instead of restarting on the same wall.
+
 **What the engine does** (`streamHealth.ts` has the rules, `engine.ts` applies them):
 
 | What happens | What it does |

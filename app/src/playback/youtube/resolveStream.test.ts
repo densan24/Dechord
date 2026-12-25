@@ -6,6 +6,8 @@ const resolvePlayer = vi.fn();
 vi.mock('./innertube', () => ({ renewInnertube: (yt: unknown) => renewInnertube(yt) }));
 vi.mock('./resolver', () => ({
   BotCheckError: class extends Error {},
+  CLIENT_ORDER: ['WEB', 'MWEB', 'VISIONOS', 'TV'],
+  usesWebPo: (client: string) => client === 'WEB' || client === 'MWEB',
   resolvePlayer: (...args: unknown[]) => resolvePlayer(...args),
 }));
 
@@ -61,6 +63,40 @@ describe('resolveStream', () => {
     const resolved = await resolveStream(visitor('a', true), 'song', none, false);
     expect(nameOf(resolved.yt)).toBe('a');
     expect(resolved.capped).toBe(true);
+  });
+
+  it('moves to the uncapped TV client when every visitor drawn is capped', async () => {
+    const capped = visitor('a', true);
+    renewInnertube.mockResolvedValue(visitor('b', true));
+    resolvePlayer.mockImplementation(async (yt: { capped: boolean }, videoId: string, skip: Set<string>, signed: boolean) =>
+      skip.has('VISIONOS')
+        ? { videoId, yt, signed, client: 'TV', capped: false }
+        : { videoId, yt, signed, client: 'VISIONOS', capped: yt.capped },
+    );
+    const resolved = await resolveStream(capped, 'song', none, false);
+    expect(resolved.client).toBe('TV');
+    expect(resolved.capped).toBe(false);
+    // The TV ask skipped the capped direct client and the WebPO clients.
+    const last = resolvePlayer.mock.calls.at(-1)![2] as Set<string>;
+    expect([...last].sort()).toEqual(['MWEB', 'VISIONOS', 'WEB']);
+  });
+
+  it('keeps the capped answer when TV has no stream either', async () => {
+    renewInnertube.mockRejectedValue(new TypeError('Failed to fetch'));
+    resolvePlayer.mockImplementation(async (yt: { capped: boolean }, videoId: string, skip: Set<string>, signed: boolean) => {
+      if (skip.has('VISIONOS')) throw new Error('TV refused the track');
+      return { videoId, yt, signed, client: 'VISIONOS', capped: yt.capped };
+    });
+    const resolved = await resolveStream(visitor('a', true), 'song', none, false);
+    expect(resolved.client).toBe('VISIONOS');
+    expect(resolved.capped).toBe(true);
+  });
+
+  it('never swaps to TV for a signed-in listener', async () => {
+    const signed = visitor('me', true);
+    const resolved = await resolveStream(signed, 'song', none, true);
+    expect(resolved.client).toBe('VISIONOS');
+    expect(resolvePlayer).toHaveBeenCalledTimes(1);
   });
 
   it('never changes who a signed-in listener is', async () => {

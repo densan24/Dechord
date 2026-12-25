@@ -594,8 +594,11 @@ export class YouTubeEngine {
           addonFailed = true;
         }
         const fromSec = resume ? this.placeSec(startSec) : startSec;
-        if (resolved.capped && fromSec > CAPPED_SECONDS) {
-          // Nothing past the first minute will come from these URLs.
+        // Nothing past the first megabyte will come from these URLs — about
+        // 60 s of quiet audio, and as little as 30 s of a music video's
+        // higher-bitrate sound. A recovery must never pick up again on URLs
+        // that just cut the track: leave that client and try the next one.
+        if (resolved.capped && (resume !== null || fromSec > CAPPED_SECONDS)) {
           lastError = new Error(`${resolved.client}'s URLs stop before ${Math.round(fromSec)}s`);
           trackLog.w(`${describe(lastError)}; trying the next client`, videoId);
           skip.add(resolved.client);

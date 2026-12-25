@@ -138,7 +138,7 @@ class FakeAudio extends EventTarget {
 
 // ---- YouTube --------------------------------------------------------------------------------
 
-type Client = 'VISIONOS' | 'WEB' | 'MWEB';
+type Client = 'VISIONOS' | 'WEB' | 'MWEB' | 'TV';
 const youtube = {
   /** Which visitors get URLs that stop after a minute; the last one stands for all after it. */
   capped: [false],
@@ -158,15 +158,16 @@ vi.mock('./innertube', () => ({
 }));
 vi.mock('./resolver', () => ({
   BotCheckError: class extends Error {},
-  CLIENT_ATTEMPTS: 3,
-  usesWebPo: (client: Client) => client !== 'VISIONOS',
+  CLIENT_ATTEMPTS: 4,
+  CLIENT_ORDER: ['WEB', 'MWEB', 'VISIONOS', 'TV'],
+  usesWebPo: (client: Client) => client === 'WEB' || client === 'MWEB',
   excludeClient: (_id: string, client: Client) => youtube.excluded.push(client),
   playerRequest: vi.fn(),
   UnplayableError: class extends Error {
     ageGated = false;
   },
   resolvePlayer: async (yt: { visitor: number }, videoId: string, skip: ReadonlySet<Client>) => {
-    const client = (['VISIONOS', 'WEB', 'MWEB'] as const).find((c) => !skip.has(c) && !youtube.excluded.includes(c));
+    const client = (['VISIONOS', 'WEB', 'MWEB', 'TV'] as const).find((c) => !skip.has(c) && !youtube.excluded.includes(c));
     if (!client) throw new Error('No YouTube client would play this track');
     youtube.asked.push(`${videoId}:${client}@${yt.visitor}`);
     await youtube.resolve?.(client, yt.visitor);
@@ -260,6 +261,21 @@ describe('a visitor YouTube cuts off after a minute', () => {
 });
 
 describe('a stream refused mid-track', () => {
+  it('moves off the capped client at a 30 s music video wall, instead of restarting on it', async () => {
+    const { audio, shaka, recovered, fatal } = await playing();
+    // From here on every fresh VISIONOS visitor is in the capped experiment.
+    youtube.capped = [true];
+    await listen(audio, 30);
+    shaka.emitError(http(403));
+    await settle();
+    const last = youtube.asked.at(-1)!;
+    expect(last).toMatch(/^song:TV@/);
+    expect(fake.loadedAt).toEqual([0, 30]);
+    expect(audio).toMatchObject({ currentTime: 30, paused: false });
+    expect(recovered).toHaveBeenCalledTimes(1);
+    expect(fatal).not.toHaveBeenCalled();
+  });
+
   it('goes on from the same place with another visitor, on the same client', async () => {
     const { audio, shaka, recovered, fatal } = await playing();
     await listen(audio, 58);

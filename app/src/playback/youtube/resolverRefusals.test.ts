@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import type { Innertube } from 'youtubei.js/web';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('./botguard', () => ({ botguard: { mint: vi.fn().mockResolvedValue(undefined) } }));
 vi.mock('youtubei.js/web', () => ({
@@ -17,6 +17,7 @@ vi.mock('youtubei.js/web', () => ({
   },
 }));
 
+import { config } from '@/config';
 import { BotCheckError, onSessionChanged, resolvePlayer, unplayableReason, UnplayableError } from './resolver';
 
 // As YouTube words them, typographic apostrophe and all (the bot check: GitHub's runners, 2026-12-23).
@@ -72,5 +73,52 @@ describe('an age gate', () => {
 
   it('wins over a bot check from another client', async () => {
     await expect(resolvePlayer(session(BOT, AGE).yt, 'song')).rejects.toBeInstanceOf(UnplayableError);
+  });
+});
+
+describe('the capped experiment', () => {
+  const CAPPED = 'https://rr1.googlevideo.com/videoplayback?fexp=51331020%2C52227522';
+
+  /** A player response whose adaptive formats are [formats]. */
+  function streams(...formats: { has_audio: boolean; has_video: boolean; url: string }[]) {
+    const execute = vi.fn(async () => ({
+      data: {
+        playabilityStatus: OK,
+        streamingData: { adaptive_formats: formats },
+      },
+    }));
+    return {
+      yt: { actions: { execute }, session: { context: { client: {} }, player: {} } } as unknown as Innertube,
+      execute,
+    };
+  }
+  const audio = (url: string) => ({ has_audio: true, has_video: false, url });
+  const video = (url: string) => ({ has_audio: false, has_video: true, url });
+
+  beforeEach(() => {
+    (config as unknown as { desktop: boolean }).desktop = true;
+  });
+
+  afterEach(() => {
+    (config as unknown as { desktop: boolean }).desktop = false;
+  });
+
+  it('sees a cap on a video rendition, not only on audio-only ones', async () => {
+    const answer = streams(video(CAPPED), audio('https://x/videoplayback'));
+    const resolved = await resolvePlayer(answer.yt, 'song');
+    expect(resolved.client).toBe('VISIONOS');
+    expect(resolved.capped).toBe(true);
+  });
+
+  it('marks a capped response from the TV client too', async () => {
+    const answer = streams(audio(CAPPED));
+    const resolved = await resolvePlayer(answer.yt, 'song', new Set(['VISIONOS', 'WEB', 'MWEB']));
+    expect(resolved.client).toBe('TV');
+    expect(resolved.capped).toBe(true);
+  });
+
+  it('leaves a clean response alone', async () => {
+    const resolved = await resolvePlayer(streams(audio('https://x/videoplayback?fexp=51331020')).yt, 'song');
+    expect(resolved.capped).toBe(false);
   });
 });

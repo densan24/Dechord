@@ -34,7 +34,19 @@ Page side: `app/src/account/google.ts` (state), `youtube.ts` (lists), `GoogleAcc
 | Sign in again | Consent taken back, password changed, or a test app's seven days are over |
 | Couldn't reach Google | An account is known but Google didn't answer |
 
-"Google doesn't know this build" means the package name and signing certificate match no OAuth client. The screen then shows both, to copy into Google Cloud.
+"Google doesn't recognize this build" means the package name and signing certificate match no OAuth client. The screen then shows both, with Copy buttons, to paste into Google Cloud.
+
+## Troubleshooting: "Google doesn't recognize this build of Dechord"
+
+This is Play services' `DEVELOPER_ERROR` / `UNREGISTERED_ON_API_CONSOLE`. It is **not** a bug in the sign-in screen, a wrong password, or a missing internet connection: Google checks the APK's package name and SHA-1 certificate against the Android OAuth client in Google Cloud before it will even show the account chooser.
+
+1. **Use the SHA-1 of the APK on the phone.** The button shows the certificate of the installed build (`in.dechord.app` and its SHA-1). Compare it with the SHA-1 of the Android OAuth client in Google Cloud → APIs & Services → Credentials. They must match character for character, colons included.
+2. **Check whether CI actually used the release key.** GitHub Actions builds are signed with a throwaway key unless the four repository secrets `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_PASSWORD` and `ANDROID_KEY_ALIAS` exist. On a run with no key, the **Configure signing** step warns "No release key", **Assemble the release APK** is skipped, and the run summary lists a different SHA-1 for every build. Make the key once with `bash scripts/android-key.sh`; it prints the SHA-1 and stores the secrets if `gh` is signed in. If the secrets are already there, check that the SHA-1 printed by the latest Android run matches Google Cloud.
+3. **Register a client for each key.** A debug build and a release build signed with different keys need separate Android OAuth clients in Google Cloud, one per SHA-1. The release key should be the one registered for day-to-day use.
+4. **Enable the API and consent screen.** YouTube Data API v3 must be enabled on the same project, and the OAuth consent screen configured (Personal or External, with `youtube.readonly` as a non-sensitive scope). A missing consent screen can also produce `DEVELOPER_ERROR`.
+5. **Wait.** A newly created OAuth client can take five minutes to a few hours to propagate. Reinstall the build signed with that key and press Continue with Google again.
+
+Nothing in this repository can set up the Google Cloud project or supply the signing key: Danny owns both, and no credentials or keys should ever be posted in an issue or chat.
 
 ## Setting it up (Danny, once)
 

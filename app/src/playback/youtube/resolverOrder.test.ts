@@ -23,33 +23,33 @@ beforeEach(() => {
 
 describe('client walk order', () => {
   it('leads with WEB in a plain browser (SABR is its only path)', () => {
-    expect(clientsFor('browser-track')).toEqual(['WEB', 'MWEB', 'VISIONOS']);
+    expect(clientsFor('browser-track')).toEqual(['WEB', 'MWEB', 'VISIONOS', 'TV']);
   });
 
   it('leads with the direct client on desktop', () => {
     mutableConfig.desktop = true;
-    expect(clientsFor('desktop-track')).toEqual(['VISIONOS', 'WEB', 'MWEB']);
+    expect(clientsFor('desktop-track')).toEqual(['VISIONOS', 'WEB', 'MWEB', 'TV']);
   });
 
   it('leads with the direct client in the Android shell', () => {
     Object.assign(window, { dechordNative: true });
-    expect(clientsFor('native-track')).toEqual(['VISIONOS', 'WEB', 'MWEB']);
+    expect(clientsFor('native-track')).toEqual(['VISIONOS', 'WEB', 'MWEB', 'TV']);
   });
 
   it('keeps the signed-in order (web clients first) whatever the platform', () => {
     mutableConfig.desktop = true;
-    expect(clientsFor('signed-track', true)).toEqual(['WEB', 'MWEB', 'VISIONOS']);
+    expect(clientsFor('signed-track', true)).toEqual(['WEB', 'MWEB', 'VISIONOS', 'TV']);
   });
 
   it('drops an excluded direct client and still reaches the SABR fallbacks', () => {
     mutableConfig.desktop = true;
     excludeClient('excluded-track', 'VISIONOS', 'test refusal');
-    expect(clientsFor('excluded-track')).toEqual(['WEB', 'MWEB']);
+    expect(clientsFor('excluded-track')).toEqual(['WEB', 'MWEB', 'TV']);
   });
 
   it('asks them all again when every client is excluded, rather than leaving the track dead', () => {
     mutableConfig.desktop = true;
     for (const client of clientsFor('refused-track')) excludeClient('refused-track', client, 'test refusal');
-    expect(clientsFor('refused-track')).toEqual(['VISIONOS', 'WEB', 'MWEB']);
+    expect(clientsFor('refused-track')).toEqual(['VISIONOS', 'WEB', 'MWEB', 'TV']);
   });
 });

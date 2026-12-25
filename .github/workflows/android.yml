@@ -83,7 +83,7 @@ jobs:
           KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           if [ -z "$KEYSTORE" ]; then
-            echo "::notice title=No release key::This APK has a key of its own: it can't update another build, and Google sign-in won't accept it. See docs/android-signing.md."
+            echo "::warning title=No release key::This APK has a throwaway key of its own: it can't update another build, and Google sign-in will say it doesn't recognize this build until the key is registered in Google Cloud. Run 'bash scripts/android-key.sh' once (docs/android-signing.md, docs/google-sign-in.md)."
             exit 0
           fi
           echo "$KEYSTORE" | base64 -d > android/android/dechord.jks
@@ -114,11 +114,27 @@ jobs:
       - name: Say what was built and who signed it
         run: |
           tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 | sort -V | tail -n 1)
-          for apk in artifacts/*.apk; do
-            version=$("$tools/aapt2" dump badging "$apk" | sed -n "s/^package: .*versionCode='\([^']*\)' versionName='\([^']*\)'.*/\2, code \1/p")
-            sha1=$("$tools/apksigner" verify --print-certs "$apk" 2> /dev/null | sed -n 's/.*certificate SHA-1 digest: //p' | head -n 1 || true)
-            echo "::notice title=$(basename "$apk")::version ${version}; certificate SHA-1 ${sha1:-none, unsigned}"
-          done
+          {
+            echo '## Android build'
+            echo
+            if [ "${SIGNED:-false}" != 'true' ]; then
+              echo '> [!WARNING]'
+              echo '> No persistent release key is configured (ANDROID_KEYSTORE_* secrets are missing).'
+              echo '> This APK is signed with a throwaway debug key whose SHA-1 changes on every run.'
+              echo '> Google sign-in will refuse it as an unrecognized build until'
+              echo '> [a signing key](docs/android-signing.md) is made and its SHA-1 is registered in'
+              echo '> [Google Cloud](docs/google-sign-in.md).'
+              echo
+            fi
+            echo '| APK | Package | Version | Certificate SHA-1 |'
+            echo '| --- | --- | --- | --- |'
+            for apk in artifacts/*.apk; do
+              info=$("$tools/aapt2" dump badging "$apk" | sed -n "s/^package: name='\([^']*\)' versionCode='\([^']*\)' versionName='\([^']*\)'.*/\1|\3, code \2/p")
+              sha1=$("$tools/apksigner" verify --print-certs "$apk" 2> /dev/null | sed -n 's/.*certificate SHA-1 digest: //p' | head -n 1 || true)
+              echo "| $(basename "$apk") | $info | ${sha1:-none, unsigned} |"
+              echo "::notice title=$(basename "$apk")::${info}; certificate SHA-1 ${sha1:-none, unsigned}"
+            done
+          } >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
 
       - uses: actions/upload-artifact@v4
         with:
