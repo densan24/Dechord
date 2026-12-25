@@ -45,7 +45,7 @@ async function callLastFm(key: string, params: Record<string, string>): Promise<
   const search = new URLSearchParams({ ...params, api_key: key, format: 'json' });
   const response = await fetch(`${ENDPOINT}?${search}`, {
     credentials: 'omit',
-    signal: AbortSignal.timeout(4000),
+    signal: AbortSignal.timeout(2500),
   });
   if (!response.ok) throw new Error(`Last.fm answered ${response.status}`);
   return response.json();
@@ -91,6 +91,25 @@ export async function lastFmGuidance(seed: Track): Promise<LastFmGuidance | null
   } catch {
     return null;
   }
+}
+
+/**
+ * Guidance for a station that is starting now. Waits at most [waitMs] so a slow
+ * Last.fm never holds up playback; the answer is cached for the next refill.
+ */
+export function lastFmGuidanceNow(seed: Track, waitMs = 500): Promise<LastFmGuidance | null> {
+  let done: () => void = () => {};
+  const deadline = new Promise<null>((resolve) => {
+    const timer = setTimeout(() => resolve(null), waitMs);
+    done = () => {
+      clearTimeout(timer);
+      resolve(null);
+    };
+  });
+  return Promise.race([
+    lastFmGuidance(seed).finally(done),
+    deadline,
+  ]);
 }
 
 /** Clears the in-memory similarity cache when the key changes. */

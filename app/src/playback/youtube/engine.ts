@@ -1578,11 +1578,12 @@ export class YouTubeEngine {
   }
 
   private resume(asked: { videoId: string; options: LoadOptions }, at: { startSec: number; autoplay: boolean }, how: Resume) {
-    // Keep any seek or pause the listener made while the URLs were being fetched.
+    // Keep any seek or play/pause the listener made while the URLs were being fetched.
     const position = this.placeSec(at.startSec);
-    this.between = { sec: position, play: at.autoplay };
+    const play = this.between ? this.between.play : at.autoplay;
+    this.between = { sec: position, play };
     // YouTube's own copy again, whatever the addons were still looking for: a recovery isn't the time to change source.
-    const options: LoadOptions = { ...asked.options, ...at, startSec: position, youtubeOnly: true };
+    const options: LoadOptions = { ...asked.options, ...at, startSec: position, autoplay: play, youtubeOnly: true };
     const loading = this.loadTrack(asked.videoId, options, how);
     const generation = this.generation;
     loading

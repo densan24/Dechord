@@ -20,7 +20,7 @@ import { accountPlaylistId } from '@/account/google';
 import { asRecord, bestThumbnail, findOne, type Raw } from '@/data/music/yt/client';
 import * as yt from '@/data/music/yt/source';
 import * as local from './local';
-import { lastFmGuidance } from './lastfm';
+import { lastFmGuidanceNow } from './lastfm';
 import { isUnwantedCandidate, rankCandidates } from '@/playback/queue/quality';
 import { LIBRARY_SECTIONS, type LibrarySection } from './library';
 import type {
@@ -612,7 +612,7 @@ export interface Radio {
  */
 export async function fetchRadio(videoId: string, seed?: Track | null): Promise<Radio> {
   const knownSeed = seed ?? local.history().find((track) => track.videoId === videoId) ?? null;
-  const guidance = knownSeed ? lastFmGuidance(knownSeed).catch(() => null) : Promise.resolve(null);
+  const guidance = knownSeed ? lastFmGuidanceNow(knownSeed).catch(() => null) : Promise.resolve(null);
   const result = await yt.radio(videoId);
   const disliked = new Set(local.librarySnapshot().disliked);
   const clean = result.rows

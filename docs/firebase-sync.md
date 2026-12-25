@@ -23,10 +23,11 @@ Dechord uses Firebase Authentication and Cloud Firestore for one account across 
 - Public web config lives in `app/src/firebase.ts` and is not a secret.
 
 `google-services.json` is not needed by this implementation: the Android plugin uses
-`GoogleSignInOptions.requestIdToken()` with the public web client ID, and Firebase Web
-Auth handles the credential exchange. If Firebase Web Auth reports `auth/invalid-credential`
-on Android, the Google OAuth client and SHA-1 of the installed APK are not registered for
-the Firebase project's Google provider.
+Google Play services' `Identity.getSignInClient()` (`GetSignInIntentRequest` with the
+public web client ID) to obtain a Google ID token, and Firebase Web Auth handles the
+credential exchange. If Firebase Web Auth reports `auth/invalid-credential` on Android,
+the Google OAuth client and SHA-1 of the installed APK are not registered for the
+Firebase project's Google provider.
 
 ## Data model
 

@@ -6,6 +6,7 @@
  * anything is written to Firestore. Sync is opt-in, so a library that predates
  * the account is never uploaded without the listener asking for it.
  */
+import { create } from 'zustand';
 import type { User } from 'firebase/auth';
 import { doc, getDoc, onSnapshot, setDoc, type Unsubscribe } from 'firebase/firestore';
 import { firebaseDb } from '@/firebase';
@@ -60,32 +61,28 @@ export function isCloudSyncEnabled(): boolean {
   }
 }
 
-type IdBaseline = CloudLibrary['deleted'];
-
 /** The library as it stood when sync was first turned on: it stays on this device. */
-function readBaseline(): IdBaseline | null {
+function readBaseline(): LocalLibrarySnapshot | null {
   try {
     const raw = localStorage.getItem(BASELINE_KEY);
     if (!raw) return null;
-    const parsed = JSON.parse(raw) as Partial<IdBaseline>;
-    return { ...EMPTY_DELETED, ...parsed };
+    const parsed = JSON.parse(raw) as Partial<LocalLibrarySnapshot>;
+    return {
+      likes: Array.isArray(parsed.likes) ? parsed.likes : [],
+      history: Array.isArray(parsed.history) ? parsed.history : [],
+      playlists: Array.isArray(parsed.playlists) ? parsed.playlists : [],
+      saved: Array.isArray(parsed.saved) ? parsed.saved : [],
+      cards: Array.isArray(parsed.cards) ? parsed.cards : [],
+      disliked: Array.isArray(parsed.disliked) ? parsed.disliked : [],
+    };
   } catch {
     return null;
   }
 }
 
 function writeBaseline(snapshot: LocalLibrarySnapshot): void {
-  const clean = filterLocal(snapshot);
-  const baseline: IdBaseline = {
-    likes: clean.likes.map((t) => t.videoId),
-    history: clean.history.map((t) => t.videoId),
-    playlists: clean.playlists.map((p) => p.id),
-    saved: clean.saved,
-    cards: clean.cards.map((c) => c.id),
-    disliked: clean.disliked,
-  };
   try {
-    localStorage.setItem(BASELINE_KEY, JSON.stringify(baseline));
+    localStorage.setItem(BASELINE_KEY, JSON.stringify(filterLocal(snapshot)));
   } catch {
     // Storage unavailable: this session still syncs new changes.
   }
@@ -105,18 +102,46 @@ export function setCloudSyncEnabled(enabled: boolean): void {
   }
 }
 
-/** Keeps only entries that were not already on this device before sync began. */
-export function postAccountChanges(snapshot: LocalLibrarySnapshot, baseline: IdBaseline | null): LocalLibrarySnapshot {
-  if (!baseline) return filterLocal(snapshot);
-  const old = (key: keyof IdBaseline) => new Set(baseline[key]);
-  return filterLocal({
-    likes: snapshot.likes.filter((t) => !old('likes').has(t.videoId)),
-    history: snapshot.history.filter((t) => !old('history').has(t.videoId)),
-    playlists: snapshot.playlists.filter((p) => !old('playlists').has(p.id)),
-    saved: snapshot.saved.filter((id) => !old('saved').has(id)),
-    cards: snapshot.cards.filter((c) => !old('cards').has(c.id)),
-    disliked: snapshot.disliked.filter((id) => !old('disliked').has(id)),
-  });
+/**
+ * Keeps only entries that were not already on this device before sync began.
+ * Edits to an existing playlist or saved card after sync began are included as
+ * changes; untouched pre-account entries stay local.
+ */
+export function postAccountChanges(
+  snapshot: LocalLibrarySnapshot,
+  baseline: LocalLibrarySnapshot | null,
+): LocalLibrarySnapshot {
+  const clean = filterLocal(snapshot);
+  if (!baseline) return clean;
+  const before = filterLocal(baseline);
+  const oldIds = (items: { videoId: string }[]) => new Set(items.map((item) => item.videoId));
+  const oldLikes = oldIds(before.likes);
+  const oldHistory = oldIds(before.history);
+  const oldSaved = new Set(before.saved);
+  const oldDisliked = new Set(before.disliked);
+  const oldPlaylists = new Map(before.playlists.map((p) => [p.id, JSON.stringify(p)]));
+  const oldCards = new Map(before.cards.map((c) => [c.id, JSON.stringify(c)]));
+  return {
+    likes: clean.likes.filter((t) => !oldLikes.has(t.videoId)),
+    history: clean.history.filter((t) => !oldHistory.has(t.videoId)),
+    playlists: clean.playlists.filter((p) => oldPlaylists.get(p.id) !== JSON.stringify(p)),
+    saved: clean.saved.filter((id) => !oldSaved.has(id)),
+    cards: clean.cards.filter((c) => oldCards.get(c.id) !== JSON.stringify(c)),
+    disliked: clean.disliked.filter((id) => !oldDisliked.has(id)),
+  };
+}
+
+/** Deletion tombstones are shared: a delete on one device must stay deleted on all. */
+function mergeDeleted(...lists: (CloudLibrary['deleted'] | undefined)[]): CloudLibrary['deleted'] {
+  const out = { ...EMPTY_DELETED };
+  for (const list of lists) {
+    for (const key of Object.keys(out) as (keyof CloudLibrary['deleted'])[]) {
+      out[key] = [...new Set([...out[key], ...(list?.[key] ?? [])])]
+        .filter((id) => !isLocalOnlyId(id))
+        .slice(0, TOMBSTONE_LIMIT);
+    }
+  }
+  return out;
 }
 
 function readTombstones(): CloudLibrary['deleted'] {
@@ -124,34 +149,33 @@ function readTombstones(): CloudLibrary['deleted'] {
     const raw = localStorage.getItem(TOMBSTONE_KEY);
     if (!raw) return { ...EMPTY_DELETED };
     const parsed = JSON.parse(raw) as Partial<CloudLibrary['deleted']>;
-    return {
+    return mergeDeleted({
       likes: Array.isArray(parsed.likes) ? parsed.likes : [],
       history: Array.isArray(parsed.history) ? parsed.history : [],
       playlists: Array.isArray(parsed.playlists) ? parsed.playlists : [],
       saved: Array.isArray(parsed.saved) ? parsed.saved : [],
       cards: Array.isArray(parsed.cards) ? parsed.cards : [],
       disliked: Array.isArray(parsed.disliked) ? parsed.disliked : [],
-    };
+    });
   } catch {
     return { ...EMPTY_DELETED };
   }
 }
 
 function noteDeletions(before: LocalLibrarySnapshot, after: LocalLibrarySnapshot): void {
-  const current = readTombstones();
-  const add = (key: keyof CloudLibrary['deleted'], removed: string[]) => {
-    const merged = [...new Set([...removed, ...current[key]])].slice(0, TOMBSTONE_LIMIT);
-    current[key] = merged;
-  };
   const ids = (tracks: Track[]) => new Set(tracks.map((t) => t.videoId));
   const removed = (a: Set<string>, b: Set<string>) => [...a].filter((id) => !b.has(id) && !isLocalOnlyId(id));
-
-  add('likes', removed(ids(before.likes), ids(after.likes)));
-  add('history', removed(ids(before.history), ids(after.history)));
-  add('disliked', before.disliked.filter((id) => !after.disliked.includes(id) && !isLocalOnlyId(id)));
-  add('playlists', before.playlists.map((p) => p.id).filter((id) => !after.playlists.some((p) => p.id === id)));
-  add('saved', before.saved.filter((id) => !after.saved.includes(id)));
-  add('cards', before.cards.map((c) => c.id).filter((id) => !after.cards.some((c) => c.id === id)));
+  const current = mergeDeleted(
+    readTombstones(),
+    {
+      likes: removed(ids(before.likes), ids(after.likes)),
+      history: removed(ids(before.history), ids(after.history)),
+      disliked: before.disliked.filter((id) => !after.disliked.includes(id)),
+      playlists: before.playlists.map((p) => p.id).filter((id) => !after.playlists.some((p) => p.id === id)),
+      saved: before.saved.filter((id) => !after.saved.includes(id)),
+      cards: before.cards.map((c) => c.id).filter((id) => !after.cards.some((c) => c.id === id)),
+    },
+  );
   try {
     localStorage.setItem(TOMBSTONE_KEY, JSON.stringify(current));
   } catch {
@@ -219,7 +243,7 @@ function mergeCards(a: MusicItem[], b: MusicItem[], deleted: string[]): MusicIte
 
 /** Merges local and cloud libraries without losing either device's post-sign-in changes. */
 export function mergeLibrary(local: LocalLibrarySnapshot, cloud: CloudLibrary | null): LocalLibrarySnapshot {
-  const deleted = { ...EMPTY_DELETED, ...(cloud?.deleted ?? {}), ...readTombstones() };
+  const deleted = mergeDeleted(cloud?.deleted, readTombstones());
   const left = filterLocal(local);
   const right: LocalLibrarySnapshot = cloud
     ? filterLocal({
@@ -244,6 +268,12 @@ export function mergeLibrary(local: LocalLibrarySnapshot, cloud: CloudLibrary | 
   };
 }
 
+/** Visible sync status for the Dechord Account card. */
+export const useCloudSync = create<{ error: string | null; setError: (error: string | null) => void }>()((set) => ({
+  error: null,
+  setError: (error) => set({ error }),
+}));
+
 export function libraryDoc(user: User) {
   return doc(firebaseDb, 'users', user.uid, 'library', 'main');
 }
@@ -263,7 +293,7 @@ export async function reconcileCloudLibrary(user: User): Promise<void> {
     ...filterLocal(cloudMerged),
     schema: 2,
     updatedAt: Date.now(),
-    deleted: readTombstones(),
+    deleted: mergeDeleted(cloud?.deleted, readTombstones()),
   };
   if (!cloud || JSON.stringify({ ...cloud, updatedAt: 0 }) !== JSON.stringify({ ...payload, updatedAt: 0 })) {
     await setDoc(libraryDoc(user), payload, { merge: true });
@@ -273,6 +303,7 @@ export async function reconcileCloudLibrary(user: User): Promise<void> {
 /** Watches the account's library in real time, and mirrors local changes into it. */
 export function watchCloudLibrary(user: User): Unsubscribe {
   let writing = false;
+  let reconcileAfter = false;
   let timer: ReturnType<typeof setTimeout> | null = null;
   let previous = librarySnapshot();
 
@@ -283,10 +314,17 @@ export function watchCloudLibrary(user: User): Unsubscribe {
     writing = true;
     try {
       await reconcileCloudLibrary(user);
+      useCloudSync.getState().setError(null);
     } catch {
       // Offline or refused: local library remains intact and retries on the next change.
+      useCloudSync.getState().setError('Sync is waiting for a connection.');
     } finally {
       writing = false;
+      // A snapshot arrived during the write: reconcile again so it isn't lost.
+      if (reconcileAfter) {
+        reconcileAfter = false;
+        void push();
+      }
     }
   };
 
@@ -300,14 +338,18 @@ export function watchCloudLibrary(user: User): Unsubscribe {
   });
 
   const unsubCloud = onSnapshot(libraryDoc(user), (snap) => {
-    if (!snap.exists() || writing || !isCloudSyncEnabled()) return;
+    if (!snap.exists() || !isCloudSyncEnabled()) return;
+    if (writing) {
+      reconcileAfter = true;
+      return;
+    }
     const cloud = snap.data() as CloudLibrary;
     const local = librarySnapshot();
     const merged = mergeLibrary(local, cloud);
     if (JSON.stringify(merged) === JSON.stringify(local)) return;
     previous = merged;
     applyLibrarySnapshot(merged);
-  }, () => {});
+  }, () => useCloudSync.getState().setError('Couldn’t read the Dechord account library.'));
 
   void push();
   return () => {

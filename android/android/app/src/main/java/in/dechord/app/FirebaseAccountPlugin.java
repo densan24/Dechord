@@ -1,12 +1,13 @@
 package in.dechord.app;
 
-import android.content.Intent;
+import android.app.PendingIntent;
 import android.content.pm.PackageManager;
 import android.content.pm.Signature;
 import android.content.pm.SigningInfo;
 
 import androidx.activity.result.ActivityResult;
 import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.IntentSenderRequest;
 import androidx.activity.result.contract.ActivityResultContracts;
 
 import com.getcapacitor.JSObject;
@@ -14,14 +15,11 @@ import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
-import com.google.android.gms.auth.api.signin.GoogleSignIn;
-import com.google.android.gms.auth.api.signin.GoogleSignInAccount;
-import com.google.android.gms.auth.api.signin.GoogleSignInClient;
-import com.google.android.gms.auth.api.signin.GoogleSignInOptions;
-import com.google.android.gms.common.Scopes;
+import com.google.android.gms.auth.api.identity.GetSignInIntentRequest;
+import com.google.android.gms.auth.api.identity.Identity;
+import com.google.android.gms.auth.api.identity.SignInClient;
+import com.google.android.gms.auth.api.identity.SignInCredential;
 import com.google.android.gms.common.api.ApiException;
-import com.google.android.gms.common.api.Scope;
-import com.google.android.gms.tasks.Task;
 
 import java.security.MessageDigest;
 import java.util.Locale;
@@ -29,91 +27,83 @@ import java.util.Locale;
 /**
  * Native Google sign-in for the Dechord account (Windows + Android).
  *
- * Google Play services opens Google's own screen and returns an ID token. The
- * web page exchanges it with Firebase Web Auth through signInWithCredential,
+ * Google Play services opens Google's own screen and returns a Google ID token.
+ * The web page exchanges it with Firebase Web Auth through signInWithCredential,
  * so both platforms get the same Firebase UID without a WebView sign-in or a
- * service-account key. Nothing here ever sees a password.
+ * service-account key. Nothing here ever sees a password, and no YouTube OAuth
+ * scope is requested: Dechord's own library sync does not need one.
  */
 @CapacitorPlugin(name = "FirebaseAccount")
 public class FirebaseAccountPlugin extends Plugin {
 
-    private ActivityResultLauncher<Intent> signInLauncher;
+    private ActivityResultLauncher<IntentSenderRequest> signInLauncher;
     private PluginCall signingIn;
 
     @Override
     public void load() {
         signInLauncher = getBridge().registerForActivityResult(
-            new ActivityResultContracts.StartActivityForResult(), this::onSignIn);
+            new ActivityResultContracts.StartIntentSenderForResult(), this::onSignIn);
     }
 
-    private GoogleSignInOptions options() {
-        String audience = getContext().getString(R.string.default_web_client_id);
-        return new GoogleSignInOptions.Builder(GoogleSignInOptions.DEFAULT_SIGN_IN)
-            .requestIdToken(audience)
-            .requestEmail()
-            .requestScopes(new Scope("https://www.googleapis.com/auth/youtube.readonly"))
-            .build();
-    }
-
-    private GoogleSignInClient client() {
-        return GoogleSignIn.getClient(getContext(), options());
+    private SignInClient client() {
+        return Identity.getSignInClient(getContext());
     }
 
     /** Returns {idToken}, opening Google's screen when nobody is signed in. */
     @PluginMethod
     public void idToken(PluginCall call) {
-        GoogleSignInAccount existing = GoogleSignIn.getLastSignedInAccount(getContext());
-        if (existing != null && existing.getIdToken() != null) {
-            answer(call, existing);
-            return;
-        }
-        if (existing != null) {
-            // The cached ID token expires after an hour; Play services mints a fresh one silently.
-            client().silentSignIn().addOnCompleteListener(task -> {
-                if (task.isSuccessful() && task.getResult() != null && task.getResult().getIdToken() != null) {
-                    answer(call, task.getResult());
-                } else {
-                    ask(call);
-                }
-            });
-            return;
-        }
-        ask(call);
-    }
-
-    private void ask(PluginCall call) {
         if (signingIn != null) {
             call.reject("Google's screen is already open", "SIGNING_IN");
             return;
         }
         signingIn = call;
-        signInLauncher.launch(client().getSignInIntent());
+        String audience = getContext().getString(R.string.default_web_client_id);
+        GetSignInIntentRequest request = GetSignInIntentRequest.builder()
+            .setServerClientId(audience)
+            .build();
+        client().getSignInIntent(request).addOnCompleteListener(task -> {
+            if (!task.isSuccessful() || task.getResult() == null) {
+                reject(call, "Google sign-in could not start", task.getException());
+                return;
+            }
+            PendingIntent pending = task.getResult();
+            try {
+                signInLauncher.launch(new IntentSenderRequest.Builder(pending.getIntentSender()).build());
+            } catch (Exception error) {
+                reject(call, "Google's sign-in screen could not open", error);
+            }
+        });
     }
 
     private void onSignIn(ActivityResult result) {
         PluginCall call = signingIn;
         signingIn = null;
         if (call == null) return;
-        Task<GoogleSignInAccount> task = GoogleSignIn.getSignedInAccountFromIntent(result.getData());
+        if (result.getResultCode() == android.app.Activity.RESULT_CANCELED) {
+            call.reject("Google sign-in was cancelled", "CANCELED");
+            return;
+        }
         try {
-            answer(call, task.getResult(ApiException.class));
+            SignInCredential credential = client().getSignInCredentialFromIntent(result.getData());
+            String token = credential.getGoogleIdToken();
+            if (token == null) {
+                call.reject("Google did not return an ID token; check the OAuth client configuration", "NO_ID_TOKEN");
+                return;
+            }
+            JSObject out = new JSObject();
+            out.put("idToken", token);
+            call.resolve(out);
         } catch (ApiException error) {
             String code = error.getStatusCode() == 12501 ? "CANCELED" : "FAILED";
             call.reject("Google sign-in failed: " + error.getStatusCode(), code);
         } catch (Exception error) {
-            call.reject("Google sign-in failed", "FAILED");
+            reject(call, "Google sign-in failed", error);
         }
     }
 
-    private void answer(PluginCall call, GoogleSignInAccount account) {
-        String token = account == null ? null : account.getIdToken();
-        if (token == null) {
-            call.reject("Google did not return an ID token; check the OAuth client configuration", "NO_ID_TOKEN");
-            return;
-        }
-        JSObject out = new JSObject();
-        out.put("idToken", token);
-        call.resolve(out);
+    private void reject(PluginCall call, String message, Exception error) {
+        String detail = error == null ? "" : ": " + error.getMessage();
+        call.reject(message + detail, "FAILED");
     }
 
     /** Forgets Google's consent on this phone; Dechord's account data in the cloud is kept. */

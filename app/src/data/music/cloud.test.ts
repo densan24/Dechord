@@ -70,6 +70,24 @@ describe('Dechord account sync', () => {
     expect(merged.likes.map((t) => t.videoId)).toEqual(['kept', 'cloud-kept']);
   });
 
+  it('honours tombstones from the cloud as well as this device', () => {
+    const merged = mergeLibrary(
+      { ...empty(), likes: [track('cloud-removed'), track('kept')] },
+      cloud({
+        likes: [track('kept'), track('cloud-removed')],
+        deleted: {
+          likes: ['cloud-removed'],
+          history: [],
+          playlists: [],
+          saved: [],
+          cards: [],
+          disliked: [],
+        },
+      }),
+    );
+    expect(merged.likes.map((t) => t.videoId)).toEqual(['kept']);
+  });
+
   it('lets a dislike win over a like from the other device', () => {
     const merged = mergeLibrary({ ...empty(), disliked: ['bad'] }, cloud({ likes: [track('bad'), track('good')] }));
     expect(merged.likes.map((t) => t.videoId)).toEqual(['good']);

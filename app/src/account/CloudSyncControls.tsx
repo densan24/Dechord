@@ -7,6 +7,7 @@ import {
   isCloudSyncEnabled,
   reconcileCloudLibrary,
   setCloudSyncEnabled,
+  useCloudSync,
 } from '@/data/music/cloud';
 import { firebaseAuth } from '@/firebase';
 
@@ -16,6 +17,7 @@ const primaryPill = 'inline-flex h-11 w-full items-center justify-center gap-2.5
 /** One Dechord account for the Windows EXE and the Android APK. */
 export function CloudSyncControls() {
   const { status, account, error } = useCloudAccount();
+  const syncError = useCloudSync((s) => s.error);
   const [syncOn, setSyncOn] = useState(isCloudSyncEnabled());
   const [busy, setBusy] = useState(false);
 
@@ -70,6 +72,7 @@ export function CloudSyncControls() {
 
         <div className="mt-3 flex flex-col gap-3 empty:hidden">
           {error && <p role="alert" className="type-callout text-secondary">{error}</p>}
+          {syncError && <p role="alert" className="type-callout text-secondary">{syncError}</p>}
           {!account && status !== 'signing-in' && (
             <button className={primaryPill} onClick={() => void signInToCloud()}>
               <Cloud size={18} />
