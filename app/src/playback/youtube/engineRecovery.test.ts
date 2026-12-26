@@ -35,6 +35,8 @@ const fake = vi.hoisted(() => {
     },
     /** What the next loads do: nothing listed is a stream that starts. */
     loads: [] as ((startSec: number) => Promise<void>)[],
+    /** A rule applied to every player.load, for refusing a position. */
+    loadHook: null as null | ((startSec: number) => void | Promise<void>),
     loadedAt: [] as number[],
   };
 });
@@ -70,6 +72,7 @@ vi.mock('shaka-player/dist/shaka-player.compiled', () => {
       fake.loadedAt.push(startSec);
       const next = fake.loads.shift();
       if (next) await next(startSec);
+      if (fake.loadHook) await fake.loadHook(startSec);
       // As Shaka does (LOAD_INTERRUPTED) when something newer came along.
       if (operation !== this.operation) throw new fake.ShakaError(2, 7, 7000);
       this.element?.fill(startSec);
@@ -232,7 +235,7 @@ beforeEach(() => {
   vi.spyOn(console, 'error').mockImplementation(() => undefined);
   online = true;
   Object.defineProperty(navigator, 'onLine', { configurable: true, get: () => online });
-  Object.assign(fake, { loads: [], loadedAt: [], player: null });
+  Object.assign(fake, { loads: [], loadHook: null, loadedAt: [], player: null });
   Object.assign(youtube, { capped: [false], visitor: 0, asked: [], excluded: [], resolve: null });
   auth.signedIn = false;
 });
@@ -328,6 +331,46 @@ describe('a stream refused mid-track', () => {
     expect(audio).toMatchObject({ currentTime: 4, paused: false });
     expect(recovered).toHaveBeenCalledTimes(1);
     expect(fatal).not.toHaveBeenCalled();
+  });
+
+  it('replays from the start instead of stopping when a fresh track keeps failing in its first seconds', async () => {
+    // Resuming at the 2 s mark is refused by every client, while starting the
+    // same song from 0 works — what a listener does by rewinding and pressing Play.
+    youtube.resolve = () => {
+      youtube.excluded.length = 0;
+    };
+    fake.loadHook = (startSec) => {
+      if (startSec > 0) throw http(403);
+    };
+    const { audio, recovered, fatal } = await playing();
+    await listen(audio, 2);
+    fake.player!.emitError(http(403));
+    await settle();
+    await vi.advanceTimersByTimeAsync(40_000);
+    expect(fatal).not.toHaveBeenCalled();
+    expect(recovered).toHaveBeenCalled();
+    expect(fake.loadedAt.at(-1)).toBe(0);
+    expect(audio).toMatchObject({ currentTime: 0, paused: false });
+  });
+
+  it('tries the cold restart only once when the track cannot play at all', async () => {
+    youtube.resolve = () => {
+      youtube.excluded.length = 0;
+    };
+    const { audio, fatal } = await playing();
+    let loadsAtFatal = -1;
+    fatal.mockImplementation(() => {
+      loadsAtFatal = fake.loadedAt.length;
+    });
+    fake.loadHook = () => {
+      throw http(403);
+    };
+    await listen(audio, 2);
+    fake.player!.emitError(http(403));
+    await settle();
+    await vi.advanceTimersByTimeAsync(40_000);
+    expect(fatal).toHaveBeenCalledTimes(1);
+    expect(fake.loadedAt.length).toBe(loadsAtFatal);
   });
 
   it('ends in an error that knows where it stopped when nothing will serve the track', async () => {
