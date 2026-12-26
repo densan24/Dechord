@@ -1781,12 +1781,20 @@ async function tryPromoteNextPrefetch(plan: { kind: 'index'; queue: QueueEntry[]
   const front = decks[active]!;
   const back = decks[1 - active]!;
   if (back.audio.currentTime > 0.05) back.audio.currentTime = 0;
-  active = 1 - active;
+  const nextActive = 1 - active;
+  active = nextActive;
   void front.engine.stop().catch(() => {});
   back.gain = 1;
   applyVolumes();
   if (!partyHooks?.shouldDeferPlay()) {
-    void playDeckAudio(back.audio).catch((e: unknown) => trackLog.w(`play() refused: ${String(e)}`, entry.track.videoId));
+    // The deck swap is committed, so a refused play() must not leave the UI
+    // saying "playing" over a paused element: the Play button is the way out.
+    void playDeckAudio(back.audio).catch((e: unknown) => {
+      trackLog.w(`play() refused: ${String(e)}`, entry.track.videoId);
+      if (active === nextActive && loadToken === token && back.audio.paused) {
+        usePlayer.setState({ status: 'paused' });
+      }
+    });
   }
   back.engine.promotePrefetched();
   usePlayer.setState((s) => ({ queue: plan.queue, index: plan.index, deck: s.deck + 1, status: 'playing', error: null }));

@@ -234,6 +234,23 @@ describe('from one song to the next', () => {
     expect(now()).toEqual(['two', 'error', 1]);
   });
 
+  it('shows paused when the prefetched next track refuses to play, so Play can start it', async () => {
+    await play(['one', 'two']);
+    await vi.advanceTimersByTimeAsync(2000);
+    vi.spyOn(HTMLMediaElement.prototype, 'play').mockImplementationOnce(() =>
+      Promise.reject(Object.assign(new Error('autoplay refused'), { name: 'NotAllowedError' })),
+    );
+    const front = getAudio()!;
+    front.currentTime = 200;
+    front.pause();
+    front.dispatchEvent(new Event('ended'));
+    await settle();
+    expect(now()).toEqual(['two', 'paused', 1]);
+    player().togglePlay();
+    await settle();
+    expect(now()).toEqual(['two', 'playing', 1]);
+  });
+
   it('asks AutoPlay for more when the last song of the queue can’t be played', async () => {
     youtube.answer = (videoId) => (videoId === 'two' ? Promise.reject(new Error('blocked')) : undefined);
     await play(['one', 'two']);

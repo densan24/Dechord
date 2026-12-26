@@ -208,6 +208,8 @@ export class YouTubeEngine {
   private pendingRecovery: { why: string; newVisitor: boolean } | null = null;
   /** See [betweenStreams]. */
   private between: { sec: number; play: boolean } | null = null;
+  /** One clean restart from 0 is allowed when a fresh track fails in its first seconds. */
+  private coldRestartTried = false;
   /** Segment requests that failed in a row with nothing new buffered since. */
   private segmentFailures = { count: 0, bufferedTo: 0 };
   /** Ends the wait for a starting stream at once, for an error that settles it. */
@@ -456,6 +458,7 @@ export class YouTubeEngine {
   async load(videoId: string, options: LoadOptions = {}): Promise<LoadedTrack> {
     this.budget.reset();
     this.between = null;
+    this.coldRestartTried = false;
     return this.loadTrack(videoId, options, null);
   }
 
@@ -1613,6 +1616,33 @@ export class YouTubeEngine {
 
   private giveUp(videoId: string, failure: unknown, fallbackSec: number) {
     const atSec = this.placeSec(fallbackSec);
+    const asked = this.asked;
+    // A track that keeps failing in its first seconds may be stuck on a refused
+    // URL or a position no client will serve. Before telling the listener it
+    // stopped (which needs a manual rewind and press of Play), give it one clean
+    // run from 0, the way picking the song again would.
+    if (
+      asked &&
+      atSec < COLD_RESTART_SEC &&
+      !isOffline() &&
+      !(failure instanceof UnplayableError) &&
+      !this.coldRestartTried
+    ) {
+      this.coldRestartTried = true;
+      this.between = null;
+      this.current = null;
+      this.budget.reset();
+      trackLog.w('stream kept failing in its first seconds; replaying from the start', videoId);
+      const loading = this.loadTrack(videoId, { ...asked.options, startSec: 0, autoplay: true, youtubeOnly: true }, null);
+      const generation = this.generation;
+      loading
+        .then((track) => this.onRecovered(track))
+        .catch((error: unknown) => {
+          if (error instanceof SupersededError || generation !== this.generation) return;
+          this.giveUp(videoId, error, 0);
+        });
+      return;
+    }
     void this.stop();
     this.onFatal(videoId, describe(failure), failure instanceof UnplayableError, atSec);
   }
@@ -1872,6 +1902,8 @@ const isOffline = () => typeof navigator !== 'undefined' && navigator.onLine ===
 
 /** Between attempts to pick a track up when even asking for its URLs failed. */
 const RESUME_RETRY_MS = 5_000;
+/** Past this, a failure is a mid-song stream problem, not a cold start that can be replayed from 0. */
+const COLD_RESTART_SEC = 15;
 
 /** Waits [ms], or while offline until the connection is back. */
 async function whenOnline(ms: number): Promise<void> {
