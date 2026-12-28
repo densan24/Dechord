@@ -369,3 +369,12 @@ Two problems reported after PR #17 merged (`e34cb57`):
    - **Diagnosis:** the ~1 MB byte wall of the `52227522` experiment on VISIONOS direct URLs: higher-bitrate MV audio reaches ~1 MB in ~30 s, quieter audio-only in ~60 s. When every freshly drawn VISIONOS visitor is in the experiment, the previous code had no full-length client to move to, and a recovery at 30 s could restart on URLs already known to be capped (`fromSec <= CAPPED_SECONDS`).
    - **What changed:** `resolver.ts` adds the tokenless `TV` (`TVHTML5`) direct client as a fallback (uncapped in live measurements by volturra/vibecast #11/#13), raises `CLIENT_ATTEMPTS` to 4, and checks every adaptive format for the experiment mark; `resolveStream.ts` asks TV before starting a known-capped stream when all visitor draws are capped; `engine.ts` skips capped URLs on recovery even at 30 s. Regression tests cover the TV fallback, capped format detection, and a 30 s music-video wall.
    - **Evidence:** automated tests and local typecheck only. **Not** validated on the OnePlus 7T or against live YouTube from this sandbox.
+
+
+## Shared agent devkit (28 Dec 2026)
+- All agents (Arena, OpenCode, ChatGPT and future coding agents) must read `devkit/ACTIVATE.md` at the start of development tasks and load the relevant skill cards.
+- The devkit establishes a common loop: understand → plan → isolate → TDD → verify → independent review → PR handoff.
+- Parallel work is allowed only for independent tasks with disjoint write scopes. Arena and OpenCode must not edit the same files concurrently.
+- Evidence is mandatory: inspect diffs and exact test/build/CI output; do not treat agent summaries as proof.
+- The MCP registry under `devkit/mcps/` is opt-in documentation. It does not mean an MCP is active in every agent environment. Each agent must configure and verify compatible connections independently.
+- Existing role division remains unchanged: Arena implementation lead; OpenCode separately scoped implementation/review; ChatGPT technical lead and independent reviewer; Danny product owner and final authority.
