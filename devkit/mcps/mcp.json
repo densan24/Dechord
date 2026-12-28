@@ -1,0 +1,25 @@
+{
+  "format": "dechord-agent-mcp-registry/v1",
+  "name": "dechord-agent-devkit",
+  "description": "Optional MCP references; no server is assumed active.",
+  "servers": {
+    "context7": {
+      "type": "remote",
+      "url": "https://mcp.context7.com/mcp",
+      "oauth": false,
+      "purpose": "Official library documentation; public documentation queries only."
+    },
+    "gh_grep": {
+      "type": "remote",
+      "url": "https://mcp.grep.app",
+      "oauth": false,
+      "purpose": "Public GitHub code search only; never send private repository code or secrets."
+    }
+  },
+  "policy": {
+    "activation": "opt-in-per-client",
+    "secrets": "never-store-in-repository",
+    "privateCode": "do-not-send-to-public-mcps",
+    "fallback": "use-native-tools-and-report-limitation"
+  }
+}

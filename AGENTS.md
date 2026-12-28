@@ -19,3 +19,9 @@ Before acting, read these project sources in order:
 
 ## Collaboration
 Arena remains the default implementation owner unless Danny explicitly assigns a task to another agent. OpenCode may implement a separate scoped task or act as a reviewer, but must not edit the same files concurrently with Arena. ChatGPT independently reviews changes and evidence. Use GitHub PRs as the durable handoff; do not assume private agent sessions can message each other.
+
+
+## Shared development devkit
+Before every development task, read `devkit/ACTIVATE.md` and the relevant skill card(s) in `devkit/skills/`. Adopt `devkit/agents/orchestrator.md` or another relevant specialist role when useful. Follow its TDD, root-cause debugging, independent-review, parallel-scope and evidence-before-completion rules. These shared cards apply to Arena, OpenCode, ChatGPT and any other agent working in this repository.
+
+The devkit supplements this file; it does not override Dechord-specific requirements, Danny's instructions, agent ownership, security boundaries or GitHub authorization rules. The MCP registry is optional reference material, not an active connection or permission grant.
