@@ -160,3 +160,11 @@ This is the durable technical learning log for Arena and ChatGPT. Record verifie
 - **Regression coverage:** the new CI guard step; a green Desktop run on the fixing branch is the packaging evidence.
 - **Caveats:** whether the missing assets were the (only) cause of the main-push Package failures is not proven — the PR-vs-push pattern with identical trees suggests runner-pool variance may also be involved. electron-builder packaging was not run locally (Electron download is egress-blocked in the sandbox); CI is the check.
 - **Evidence:** runs `51971503307`, `51830744342`, `51659238200` (failed at Package), `51969317308`, `51826372431` (passed); tree compare `6ff35d7...cabbb1a`.
+
+### 2026-12-28 — actionlint (shellcheck) gates every `run:` script in Checks
+- **Area:** CI (`.github/workflows/checks.yml` "Lint workflows").
+- **Symptom:** Checks run `52316780254` failed at the lint step on a workflow whose YAML was valid and whose script ran correctly locally; the failure message exists only in the run log.
+- **Verified cause:** actionlint's shellcheck integration flags the script — parsing `ls` output in `$(...)` (SC2012) and an unquoted array expansion — and actionlint exits non-zero on findings.
+- **Fix / decision:** write guard-step scripts shellcheck-clean from the start (no `$(ls ...)`, quote `"${#arr[@]}"`, plain echo loops), and execute the extracted script locally both ways (pass and fail branches) before pushing.
+- **Regression coverage:** the Checks lint step itself; run `52319099755` green after the rewrite.
+- **Evidence:** PR #25, runs `52316780254` (failed) and `52319099755` (passed).
