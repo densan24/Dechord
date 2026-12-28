@@ -151,3 +151,20 @@ This is the durable technical learning log for Arena and ChatGPT. Record verifie
 - **Caveats:** Android can still end the app for want of memory.
 - **Evidence:** PR #17, Devices runs 51509092783 and 51514395704 (page lost), 51518059693 (all 38 checks passed on Android 14).
 
+
+### 2026-12-28 — electron-builder reads packaging assets that were never committed
+- **Area:** desktop build (`desktop/electron-builder.yml`, `.github/workflows/desktop.yml`).
+- **Symptom:** the Desktop workflow's macOS **Package** step failed on main pushes `51971503307` (2026-12-26) and `51830744342` (2026-12-25) and on dispatch `51659238200`, while pull-request runs of the identical desktop tree passed; Windows and Linux packaged fine on every run. The merge tree and the passing PR head tree differ only in app/account/playback files (compare API), so the desktop inputs were identical — the failures track the event/runner, not the code. Run logs could not be read from the sandbox (artifact/log storage host blocked by egress policy) and check annotations only say "exit code 1", so the precise Package failure inside electron-builder is **unproven**.
+- **Verified cause (a real defect regardless):** `desktop/build/` did not exist in the repo. `electron-builder.yml` sets `buildResources: build`, ships `build/icon.png` and `build/tray*.png`, and points macOS entitlements at `build/entitlements.mac.plist` — none of which were committed, even though `scripts/icon.mjs` says "The PNG is committed" and `desktop/.gitignore` already un-ignores `build/`. electron-builder falls back to the default Electron icon (a warning) on Windows/Linux, but feeds the missing icon/entitlements to the macOS packaging tools.
+- **Fix / decision:** generated the icons with `pnpm --filter @dechord/desktop icon` (1024×1024 app icon; 16/32/48 tray) and committed them with a standard Electron `entitlements.mac.plist`; added a **Check packaging assets** step to `desktop.yml` so a future missing asset fails with a plain message before Package instead of inside electron-builder; pinned the macOS matrix runner to `macos-15` (from floating `macos-latest`) to stop the runner-image lottery while the exact Package cause is unisolated. Revisit the pin once macOS Package is green on the newer image.
+- **Regression coverage:** the new CI guard step; a green Desktop run on the fixing branch is the packaging evidence.
+- **Caveats:** whether the missing assets were the (only) cause of the main-push Package failures is not proven — the PR-vs-push pattern with identical trees suggests runner-pool variance may also be involved. electron-builder packaging was not run locally (Electron download is egress-blocked in the sandbox); CI is the check.
+- **Evidence:** runs `51971503307`, `51830744342`, `51659238200` (failed at Package), `51969317308`, `51826372431` (passed); tree compare `6ff35d7...cabbb1a`.
+
+### 2026-12-28 — actionlint (shellcheck) gates every `run:` script in Checks
+- **Area:** CI (`.github/workflows/checks.yml` "Lint workflows").
+- **Symptom:** Checks run `52316780254` failed at the lint step on a workflow whose YAML was valid and whose script ran correctly locally; the failure message exists only in the run log.
+- **Verified cause:** actionlint's shellcheck integration flags the script — parsing `ls` output in `$(...)` (SC2012) and an unquoted array expansion — and actionlint exits non-zero on findings.
+- **Fix / decision:** write guard-step scripts shellcheck-clean from the start (no `$(ls ...)`, quote `"${#arr[@]}"`, plain echo loops), and execute the extracted script locally both ways (pass and fail branches) before pushing.
+- **Regression coverage:** the Checks lint step itself; run `52319099755` green after the rewrite.
+- **Evidence:** PR #25, runs `52316780254` (failed) and `52319099755` (passed).
