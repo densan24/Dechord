@@ -36,8 +36,14 @@ jobs:
           - name: Windows
             os: windows-latest
             target: --win
+          # Pinned instead of macos-latest: the floating label's image changed
+          # under this workflow and the macOS Package step began failing on
+          # some runners while identical trees passed on others (main pushes
+          # of 2026-12-25/26 failed at Package; same-day pull-request runs
+          # passed). Pinning removes that lottery until the cause is isolated;
+          # widen again once Package is green on the newer image.
           - name: macOS
-            os: macos-latest
+            os: macos-15
             target: --mac
           - name: Linux
             os: ubuntu-latest
@@ -115,6 +121,25 @@ jobs:
             echo "::error::desktop/out/wasapi_exclusive.node wasn't built, so Bit-Perfect wouldn't work in this installer."
             exit 1
           fi
+
+      # electron-builder reads the app icon, the tray icons and (on macOS)
+      # the entitlements from desktop/build/ (electron-builder.yml). Those
+      # files are committed — desktop/.gitignore un-ignores build/ for exactly
+      # this — but they were once missing from the repo entirely, leaving
+      # electron-builder to fail deep inside Package (or silently ship the
+      # default Electron icon on Windows/Linux). Fail here with a plain
+      # message instead.
+      - name: Check packaging assets
+        run: |
+          missing=()
+          for f in desktop/build/icon.png desktop/build/tray.png desktop/build/entitlements.mac.plist; do
+            [ -f "$f" ] || missing+=("$f")
+          done
+          if [ ${#missing[@]} -gt 0 ]; then
+            echo "::error::Missing committed packaging assets: ${missing[*]}. Regenerate the icons with 'pnpm --filter @dechord/desktop icon'."
+            exit 1
+          fi
+          echo "Packaging assets present: $(ls desktop/build | tr '\n' ' ')"
 
       # macOS with SIGN_MAC: signed with the Developer ID certificate
       # (MAC_CSC_LINK, a base64 .p12, and MAC_CSC_KEY_PASSWORD), picked by the
