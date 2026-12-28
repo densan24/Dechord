@@ -135,11 +135,14 @@ jobs:
           for f in desktop/build/icon.png desktop/build/tray.png desktop/build/entitlements.mac.plist; do
             [ -f "$f" ] || missing+=("$f")
           done
-          if [ ${#missing[@]} -gt 0 ]; then
+          if [ "${#missing[@]}" -gt 0 ]; then
             echo "::error::Missing committed packaging assets: ${missing[*]}. Regenerate the icons with 'pnpm --filter @dechord/desktop icon'."
             exit 1
           fi
-          echo "Packaging assets present: $(ls desktop/build | tr '\n' ' ')"
+          echo "Packaging assets present:"
+          for f in desktop/build/icon.png desktop/build/tray.png desktop/build/entitlements.mac.plist; do
+            echo "  $f"
+          done
 
       # macOS with SIGN_MAC: signed with the Developer ID certificate
       # (MAC_CSC_LINK, a base64 .p12, and MAC_CSC_KEY_PASSWORD), picked by the
