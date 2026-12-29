@@ -335,6 +335,21 @@ describe('a stream refused mid-track', () => {
     expect(recovered).toHaveBeenCalledTimes(2);
   });
 
+  it('resumes a mid-track media pipeline death from the last known position', async () => {
+    const { audio, shaka, recovered, fatal } = await playing();
+    await listen(audio, 70);
+    // A dead MSE pipeline can leave the element reset at 0 with no ready state.
+    audio.currentTime = 0;
+    audio.readyState = 0;
+    audio.bufferedTo = 0;
+    shaka.emitError(new fake.ShakaError(2, 3, 3014));
+    await settle();
+    expect(fatal).not.toHaveBeenCalled();
+    expect(recovered).toHaveBeenCalledTimes(1);
+    expect(fake.loadedAt).toEqual([0, 70]);
+    expect(audio.currentTime).toBe(70);
+  });
+
   it('does not replay the opening a few times when a cold stream is refused at 3-5s', async () => {
     const { audio, shaka, recovered, fatal } = await playing();
     await listen(audio, 4);

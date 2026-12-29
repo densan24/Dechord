@@ -208,6 +208,8 @@ export class YouTubeEngine {
   private pendingRecovery: { why: string; newVisitor: boolean } | null = null;
   /** See [betweenStreams]. */
   private between: { sec: number; play: boolean } | null = null;
+  /** Last observed playhead: MSE/media death can reset the element to 0 before recovery reads it. */
+  private lastKnownSec = 0;
   /** One clean restart from 0 is allowed when a fresh track fails in its first seconds. */
   private coldRestartTried = false;
   /** Segment requests that failed in a row with nothing new buffered since. */
@@ -458,6 +460,7 @@ export class YouTubeEngine {
   async load(videoId: string, options: LoadOptions = {}): Promise<LoadedTrack> {
     this.budget.reset();
     this.between = null;
+    this.lastKnownSec = 0;
     this.coldRestartTried = false;
     return this.loadTrack(videoId, options, null);
   }
@@ -1492,7 +1495,8 @@ export class YouTubeEngine {
     const line = `Shaka error ${error.code} (severity ${error.severity}): ${describe(error)}`;
     const refused = isRefusal(error);
     const gone = failureKind(error) === 'gone';
-    if (!refused && !gone && !isMediaDeath(error)) {
+    const mediaDeath = isMediaDeath(error);
+    if (!refused && !gone && !mediaDeath) {
       trackLog.d(line, current?.videoId ?? null);
       return;
     }
@@ -1506,7 +1510,9 @@ export class YouTubeEngine {
     // An expired URL (paused for hours) only needs asking again; any other refusal is about this visitor.
     const newVisitor = refused && !usesWebPo(current.client) && !current.signed && !isExpiredUrl(uriOf(error));
     const why = isCappedUrl(uriOf(error)) ? 'this visitor’s URLs stop after about a minute' : describe(error);
-    this.recover(why, newVisitor);
+    // Media pipeline death (e.g. Shaka 3014/3016) can leave the element at 0s/readyState 0.
+    // Reusing the same broken SABR/client path often loops; force a client move and keep lastKnownSec.
+    this.recover(why, newVisitor, mediaDeath);
   }
 
   /** A segment request failed in a way that may pass: ask again, slower each time, then with new URLs. */
@@ -1556,14 +1562,15 @@ export class YouTubeEngine {
    * plays on while they are fetched. Bounded by [RecoveryBudget]; the track
    * the listener has since switched to is never touched (loadTrack's generation).
    */
-  private recover(why: string, newVisitor: boolean) {
+  private recover(why: string, newVisitor: boolean, forceNextClient = false) {
     const current = this.current;
     const asked = this.asked;
     if (!current || !asked || this.loading) return;
     // The last recovery didn't hold. There is no hurry while there is audio
     // left to hear, so the next one waits for the end of it: that spaces out
     // what YouTube is asked, and never cuts off sound the listener already has.
-    if (this.budget.struggling && this.bufferedToSec() - this.audio.currentTime > LOW_BUFFER_SEC) {
+    const bufferedAhead = this.bufferedToSec() - this.audio.currentTime;
+    if (this.budget.struggling && bufferedAhead > LOW_BUFFER_SEC) {
       if (!this.pendingRecovery) trackLog.d(`stream lost again (${why}); playing what is buffered first`, current.videoId);
       this.pendingRecovery ??= { why, newVisitor };
       return;
@@ -1571,12 +1578,14 @@ export class YouTubeEngine {
     this.pendingRecovery = null;
     // One recovery at a time: later errors from the same stream are echoes.
     this.current = null;
-    const atSec = this.audio.currentTime;
+    const atSec = this.placeSec(this.audio.currentTime);
     const play = !this.audio.paused;
     // Hold the position before Shaka empties the element: an empty element
     // reports 0:00, which would replay the first few seconds on each recovery.
     this.between ??= { sec: atSec, play };
-    const step = this.budget.next(atSec < 15);
+    this.lastKnownSec = Math.max(this.lastKnownSec, atSec);
+    const deadMidTrack = this.audio.currentTime < 0.05 && this.audio.readyState <= 1 && this.lastKnownSec > COLD_RESTART_SEC;
+    const step = this.budget.next((atSec < COLD_RESTART_SEC && !deadMidTrack) || forceNextClient);
     trackLog.w(`stream lost (${why}); ${step === 'same-client' ? 'asking for fresh URLs' : step}; ${this.whereabouts()}`, current.videoId);
     if (step === 'give-up') return this.giveUp(current.videoId, new Error(STOPPED), atSec);
     if (step === 'next-client') excludeClient(current.videoId, current.client, why, current.signed);
@@ -1599,19 +1608,25 @@ export class YouTubeEngine {
       })
       .catch((failure: unknown) => {
         if (failure instanceof SupersededError || generation !== this.generation) return;
-        if (failure instanceof UnplayableError) return this.giveUp(asked.videoId, failure, at.startSec);
+        const currentSec = this.placeSec(at.startSec);
+        if (failure instanceof UnplayableError) return this.giveUp(asked.videoId, failure, currentSec);
         // The connection may be what's wrong. Try again after a while, or once it's back.
-        const step = isOffline() ? 'same-client' : this.budget.next();
-        if (step === 'give-up') return this.giveUp(asked.videoId, new Error(STOPPED), at.startSec);
+        const step = isOffline() ? 'same-client' : this.budget.next(currentSec < COLD_RESTART_SEC);
+        if (step === 'give-up') return this.giveUp(asked.videoId, new Error(STOPPED), currentSec);
+        const retryAt = { startSec: currentSec, autoplay: this.between?.play ?? at.autoplay };
+        this.between = { sec: retryAt.startSec, play: retryAt.autoplay };
         void whenOnline(RESUME_RETRY_MS).then(() => {
-          if (generation === this.generation) this.resume(asked, at, { newVisitor: false });
+          if (generation === this.generation) this.resume(asked, retryAt, { newVisitor: false });
         });
       });
   }
 
   /** Where the track is, also while its element is empty; [fallbackSec] when nothing knows better. */
   private placeSec(fallbackSec: number): number {
-    return this.between?.sec ?? (this.audio.readyState > 0 ? this.audio.currentTime : fallbackSec);
+    if (this.between) return this.between.sec;
+    const current = this.audio.readyState > 0 ? this.audio.currentTime : 0;
+    if (current > 0.05) return current;
+    return Math.max(fallbackSec, this.lastKnownSec);
   }
 
   private giveUp(videoId: string, failure: unknown, fallbackSec: number) {
@@ -1673,6 +1688,7 @@ export class YouTubeEngine {
       const { currentTime, paused, ended, readyState } = this.audio;
       const heard = currentTime - lastSec;
       lastSec = currentTime;
+      if (currentTime > 0.05) this.lastKnownSec = currentTime;
       // A seek is not listening.
       if (heard > 0 && heard < 5) this.budget.heard(heard);
       if (!this.current || this.loading) return;
@@ -1890,9 +1906,16 @@ function isRefusal(error: unknown): boolean {
  * WebPO requirements can stream the direct URLs by byte range.
  */
 function isMediaDeath(error: shaka.util.Error): boolean {
+  const code = (shaka.util.Error.Code as unknown as Record<string, number>).MEDIA_SOURCE_OPERATION_FAILED;
+  const threw = (shaka.util.Error.Code as unknown as Record<string, number>).MEDIA_SOURCE_OPERATION_THREW;
+  const video = (shaka.util.Error.Code as unknown as Record<string, number>).VIDEO_ERROR;
   return (
-    error.code === shaka.util.Error.Code.MEDIA_SOURCE_OPERATION_FAILED ||
-    error.code === shaka.util.Error.Code.VIDEO_ERROR
+    error.code === code ||
+    error.code === threw ||
+    error.code === video ||
+    error.code === 3014 ||
+    error.code === 3015 ||
+    error.code === 3016
   );
 }
 
