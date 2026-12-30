@@ -123,6 +123,10 @@ export function useArtist(id: string) {
   const { ready } = useYouTubeReady();
   return useQuery({ ...artistQuery(id), enabled: ready });
 }
+/** An artist page already in the cache, or nothing: never fetches. */
+export function useCachedArtist(id: string) {
+  return useQuery({ ...artistQuery(id), enabled: false });
+}
 export function useExplore() {
   const { ready } = useYouTubeReady();
   return useQuery({ ...exploreQuery(), enabled: ready });
