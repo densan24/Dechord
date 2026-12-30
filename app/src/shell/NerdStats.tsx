@@ -1,3 +1,4 @@
+import { useKaraoke } from '@/playback/karaoke/store';
 import { useEffect, useReducer, useState } from 'react';
 import { useUpgrades } from '@/addons/upgrade';
 import { getCachedExclusiveCapabilities, useDesktopSettings } from '@/desktop';
@@ -70,10 +71,12 @@ function AutomixLine({ videoId }: { videoId: string }) {
   const state = usePlayer((s) => s.automixState);
   const nextInQueue = usePlayer((s) => s.queue[s.index + 1]?.track.videoId ?? null);
   const inParty = useParty((s) => !!s.code);
+  const karaoke = useKaraoke((s) => s.on);
   const analyzer = useAnalyzer();
 
   let text: string;
   if (inParty) text = 'Automix: stopped in Listen Together';
+  else if (karaoke) text = 'Automix: paused while Karaoke is on';
   else if (state?.state === 'scheduled' && state.plan) text = describeBlend(state);
   else if (state?.loop) text = `Automix · loop mix ready · ${describeLoop(state)}`;
   else {
@@ -90,6 +93,7 @@ function AutomixLine({ videoId }: { videoId: string }) {
         return `analysed (${Math.round(g.bpm)} BPM${key}, ${grid}${video})`;
       }
       const status = analyzer.statusOf(id);
+      if (status === 'skipped') return 'addon track: not analysed, crossfades';
       return status === 'analyzing' ? 'analysing…' : status === 'error' ? 'failed' : 'waiting';
     };
     const next = state?.nextKey ?? nextInQueue;

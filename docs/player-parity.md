@@ -103,6 +103,8 @@ Attribution: each result is labelled with its provider, and credited with links 
 
 Not run: no device or emulator here, so the motion is verified by unit tests and the production build only.
 
+| Automix holds while **Karaoke** is on: no mix, no analysis beside the vocal mask, and "Stats for nerds" says so; a track picked from an addon is not analysed (`skipped`) and says `addon track: not analysed, crossfades` | BitChord PC `state/player.ts` (`syncAutomix` karaoke guard), `playback/automix/analysis/analyzer.ts` (`held`, `skipped`), `shell/NerdStats.tsx` | Automix kept running over Karaoke (analysing and mixing through its cut) | `syncAutomix` stops while `useKaraoke.on` and restarts when it goes off; `analyzer.request` marks an addon key `skipped` and the run loop holds while Karaoke is on. Tests: `analyzer.guard.test.ts` (2). |
+
 ## Deliberately not adopted
 
 Anora's Wrapped, edit-song-info, YouTube tab, Rust extensions and Spotify import, and BitChord's lossless module sources, proxy settings and Discord login are not player features or need accounts/hosts Dechord does not use.

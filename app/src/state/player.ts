@@ -697,6 +697,9 @@ useKaraoke.subscribe((state, before) => {
   karaokeSong = state.on ? (usePlayer.getState().nowPlaying?.videoId ?? null) : null;
   stopKaraoke?.();
   stopKaraoke = null;
+  // Automix stops while Karaoke is on and starts again after, as on the phone: no mix, and
+  // no analysis beside its vocal mask (analyzer.ts holds its queue). The setting stays as it is.
+  syncAutomix();
   // Karaoke plays at 1×; off again, the chosen speed returns (and Automix waits it out).
   applySpeed();
   if (usePlayer.getState().speed !== 1) syncAutomix();
@@ -720,8 +723,9 @@ function syncAutomix() {
   const { automix, status } = usePlayer.getState();
   automixDeferred = false;
   // A party never mixes, as on the phone (CrossfadeController.mixingHeld): every
-  // member would start the next track at a moment of their own.
-  if (!automix || inParty() || decks?.[active]?.engine.isExclusiveActive() || effectiveSpeed() !== 1) {
+  // member would start the next track at a moment of their own. Nor does Karaoke, whose
+  // cut runs on the front deck only.
+  if (!automix || inParty() || useKaraoke.getState().on || decks?.[active]?.engine.isExclusiveActive() || effectiveSpeed() !== 1) {
     graph?.dj.stop();
     return;
   }
@@ -734,7 +738,7 @@ function syncAutomix() {
   }
   void ensureAutomix().then((g) => {
     const current = usePlayer.getState();
-    if (!g || !current.automix || inParty() || effectiveSpeed() !== 1) return;
+    if (!g || !current.automix || inParty() || useKaraoke.getState().on || effectiveSpeed() !== 1) return;
     if (current.status !== 'playing' && current.status !== 'buffering') return;
     void g.ctx.resume();
     g.dj.transitionBars = current.automixBars;
