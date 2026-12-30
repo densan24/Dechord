@@ -89,9 +89,7 @@ function qualitySubtitle(input: AudioPipelineInput): string {
           ? 'Hi-Res Lossless'
           : tier === 'lossless'
             ? 'Lossless'
-            : tier === 'high'
-              ? 'High quality'
-              : (stream.codec ?? 'Audio');
+            : (stream.codec ?? 'Audio');
 
   const details: string[] = [];
   if (stream.bitDepth) details.push(`${stream.bitDepth}-bit`);

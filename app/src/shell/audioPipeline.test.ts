@@ -58,6 +58,17 @@ describe('format helpers', () => {
 });
 
 describe('buildAudioPipeline', () => {
+  it('names a high-bitrate lossy stream by its codec, never as an audio quality', () => {
+    const base = makeInput().nowPlaying!;
+    const model = buildAudioPipeline(
+      makeInput({
+        nowPlaying: { ...base, stream: { ...base.stream!, codec: 'MP3', bitrateKbps: 320, sampleRateHz: 44100, mode: 'addon' } },
+      }),
+    );
+    expect(model.subtitle).toBe('MP3 · 44.1 kHz');
+    expect(model.subtitle).not.toContain('High quality');
+  });
+
   it('reports lossy YouTube playback honestly', () => {
     const model = buildAudioPipeline(makeInput());
     expect(model.subtitle).toBe('Opus · 48.0 kHz');
