@@ -94,8 +94,11 @@ export function setCloudSyncEnabled(enabled: boolean): void {
       // Only library entries made after the account is turned on are uploaded.
       if (!readBaseline()) writeBaseline(librarySnapshot());
       localStorage.setItem(SYNC_KEY, '1');
+      useCloudSync.getState().setError(null);
+      useCloudSync.setState({ status: 'idle' });
     } else {
       localStorage.removeItem(SYNC_KEY);
+      useCloudSync.getState().setOff();
     }
   } catch {
     // Private browsing: sync stays off for this session.
@@ -212,20 +215,43 @@ function mergeIds(a: string[], b: string[], deleted: string[]): string[] {
   return [...new Set([...a, ...b])].filter((id) => !gone.has(id) && !isLocalOnlyId(id));
 }
 
+/** Drops device-only tracks and makes sure a stored copy carries a timestamp. */
+function cloudPlaylist(entry: LocalPlaylist): LocalPlaylist {
+  return {
+    ...entry,
+    createdAt: typeof entry.createdAt === 'number' ? entry.createdAt : 0,
+    updatedAt: typeof entry.updatedAt === 'number' ? entry.updatedAt : (entry.createdAt || 0),
+    tracks: entry.tracks.filter((track) => !isLocalOnlyId(track.videoId)),
+  };
+}
+
+/**
+ * One playlist as the two devices hold it. Whichever copy was changed last
+ * sets the title and the track order; the other device's tracks are kept, so
+ * an add on one phone is not lost because the other was reordered. A tie keeps
+ * this device's order, which is the one its listener is looking at.
+ */
+function mergePlaylistPair(local: LocalPlaylist, cloud: LocalPlaylist, trackDeleted: string[]): LocalPlaylist {
+  const newer = cloud.updatedAt > local.updatedAt ? cloud : local;
+  const other = newer === cloud ? local : cloud;
+  return {
+    ...newer,
+    title: newer.title || other.title,
+    tracks: mergeTracks(newer.tracks, other.tracks, trackDeleted),
+  };
+}
+
 function mergePlaylists(a: LocalPlaylist[], b: LocalPlaylist[], deleted: string[], trackDeleted: string[]): LocalPlaylist[] {
   const gone = new Set(deleted);
   const byId = new Map<string, LocalPlaylist>();
   for (const entry of [...a, ...b]) {
     if (gone.has(entry.id) || isLocalOnlyId(entry.id)) continue;
+    const clean = cloudPlaylist(entry);
     const previous = byId.get(entry.id);
     if (!previous) {
-      byId.set(entry.id, { ...entry, tracks: entry.tracks.filter((t) => !isLocalOnlyId(t.videoId)) });
+      byId.set(entry.id, clean);
     } else {
-      // Keep the newer title, and the union of tracks from both devices.
-      byId.set(entry.id, {
-        ...previous,
-        tracks: mergeTracks(previous.tracks, entry.tracks, trackDeleted),
-      });
+      byId.set(entry.id, mergePlaylistPair(previous, clean, trackDeleted));
     }
   }
   return [...byId.values()];
@@ -268,10 +294,31 @@ export function mergeLibrary(local: LocalLibrarySnapshot, cloud: CloudLibrary | 
   };
 }
 
-/** Visible sync status for the Dechord Account card. */
-export const useCloudSync = create<{ error: string | null; setError: (error: string | null) => void }>()((set) => ({
+/**
+ * Visible sync status for the Dechord Account card: what it is doing, when it
+ * last reached the account, and the last failure. Kept in a store so the card
+ * can show it and the watcher can set it from whichever device is open.
+ */
+export type CloudSyncStatus = 'off' | 'idle' | 'syncing' | 'error';
+
+interface CloudSyncState {
+  status: CloudSyncStatus;
+  lastSyncedAt: number | null;
+  error: string | null;
+  setError: (error: string | null) => void;
+  setSyncing: () => void;
+  setSynced: (at: number) => void;
+  setOff: () => void;
+}
+
+export const useCloudSync = create<CloudSyncState>()((set) => ({
+  status: isCloudSyncEnabled() ? 'idle' : 'off',
+  lastSyncedAt: null,
   error: null,
-  setError: (error) => set({ error }),
+  setError: (error) => set(error ? { error, status: 'error' } : { error }),
+  setSyncing: () => set({ status: 'syncing' }),
+  setSynced: (at) => set({ status: 'idle', lastSyncedAt: at, error: null }),
+  setOff: () => set({ status: 'off', error: null }),
 }));
 
 export function libraryDoc(user: User) {
@@ -281,22 +328,31 @@ export function libraryDoc(user: User) {
 /** Reads the cloud once, merges it with this device, and pushes the result back. */
 export async function reconcileCloudLibrary(user: User): Promise<void> {
   if (!isCloudSyncEnabled()) return;
-  const snapshot = await getDoc(libraryDoc(user));
-  const cloud = snapshot.exists() ? (snapshot.data() as CloudLibrary) : null;
-  const before = librarySnapshot();
-  const baseline = readBaseline();
-  // Local keeps its pre-account library; the cloud only receives entries made since sign-in.
-  const localMerged = mergeLibrary(before, cloud);
-  if (JSON.stringify(localMerged) !== JSON.stringify(before)) applyLibrarySnapshot(localMerged);
-  const cloudMerged = mergeLibrary(postAccountChanges(localMerged, baseline), cloud);
-  const payload: CloudLibrary = {
-    ...filterLocal(cloudMerged),
-    schema: 2,
-    updatedAt: Date.now(),
-    deleted: mergeDeleted(cloud?.deleted, readTombstones()),
-  };
-  if (!cloud || JSON.stringify({ ...cloud, updatedAt: 0 }) !== JSON.stringify({ ...payload, updatedAt: 0 })) {
-    await setDoc(libraryDoc(user), payload, { merge: true });
+  useCloudSync.getState().setSyncing();
+  try {
+    const snapshot = await getDoc(libraryDoc(user));
+    const cloud = snapshot.exists() ? (snapshot.data() as CloudLibrary) : null;
+    const before = librarySnapshot();
+    const baseline = readBaseline();
+    // Local keeps its pre-account library; the cloud only receives entries made since sign-in.
+    const localMerged = mergeLibrary(before, cloud);
+    if (JSON.stringify(localMerged) !== JSON.stringify(before)) applyLibrarySnapshot(localMerged);
+    const cloudMerged = mergeLibrary(postAccountChanges(localMerged, baseline), cloud);
+    const payload: CloudLibrary = {
+      ...filterLocal(cloudMerged),
+      schema: 2,
+      updatedAt: Date.now(),
+      deleted: mergeDeleted(cloud?.deleted, readTombstones()),
+    };
+    if (!cloud || JSON.stringify({ ...cloud, updatedAt: 0 }) !== JSON.stringify({ ...payload, updatedAt: 0 })) {
+      await setDoc(libraryDoc(user), payload, { merge: true });
+    }
+    useCloudSync.getState().setSynced(Date.now());
+  } catch (error) {
+    // Nothing is written to the device library on the way in, and the cloud
+    // copy is only ever replaced by a merged one, so a failure is recoverable.
+    useCloudSync.getState().setError('Couldn’t reach the Dechord account. Your library stays on this device.');
+    throw error;
   }
 }
 
@@ -306,6 +362,25 @@ export function watchCloudLibrary(user: User): Unsubscribe {
   let reconcileAfter = false;
   let timer: ReturnType<typeof setTimeout> | null = null;
   let previous = librarySnapshot();
+  /** Offline edits are kept and sent later: retry on a timer, and on reconnect. */
+  const RETRY_START_MS = 15_000;
+  const RETRY_MAX_MS = 120_000;
+  let retryTimer: ReturnType<typeof setTimeout> | null = null;
+  let retryDelay = RETRY_START_MS;
+
+  const clearRetry = () => {
+    if (retryTimer !== null) clearTimeout(retryTimer);
+    retryTimer = null;
+  };
+
+  const scheduleRetry = () => {
+    if (retryTimer !== null) return;
+    retryTimer = setTimeout(() => {
+      retryTimer = null;
+      void push();
+    }, retryDelay);
+    retryDelay = Math.min(retryDelay * 2, RETRY_MAX_MS);
+  };
 
   const push = async () => {
     if (timer !== null) clearTimeout(timer);
@@ -314,10 +389,12 @@ export function watchCloudLibrary(user: User): Unsubscribe {
     writing = true;
     try {
       await reconcileCloudLibrary(user);
-      useCloudSync.getState().setError(null);
+      retryDelay = RETRY_START_MS;
+      clearRetry();
     } catch {
-      // Offline or refused: local library remains intact and retries on the next change.
-      useCloudSync.getState().setError('Sync is waiting for a connection.');
+      // Offline or refused: local library remains intact; try again on the
+      // timer, and sooner if the browser reports a connection.
+      scheduleRetry();
     } finally {
       writing = false;
       // A snapshot arrived during the write: reconcile again so it isn't lost.
@@ -326,6 +403,10 @@ export function watchCloudLibrary(user: User): Unsubscribe {
         void push();
       }
     }
+  };
+
+  const onOnline = () => {
+    if (isCloudSyncEnabled()) void push();
   };
 
   const unsubLocal = onLibraryChange(() => {
@@ -351,8 +432,11 @@ export function watchCloudLibrary(user: User): Unsubscribe {
     applyLibrarySnapshot(merged);
   }, () => useCloudSync.getState().setError('Couldn’t read the Dechord account library.'));
 
+  window.addEventListener('online', onOnline);
   void push();
   return () => {
+    window.removeEventListener('online', onOnline);
+    clearRetry();
     if (timer !== null) clearTimeout(timer);
     unsubLocal();
     unsubCloud();

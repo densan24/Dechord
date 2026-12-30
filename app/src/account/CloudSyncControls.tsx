@@ -9,6 +9,7 @@ import {
   setCloudSyncEnabled,
   useCloudSync,
 } from '@/data/music/cloud';
+import { describeLastSynced } from './syncStatus';
 import { firebaseAuth } from '@/firebase';
 
 const pill = 'inline-flex h-9 items-center rounded-pill bg-quaternary px-4 type-body-emphasized text-primary active:bg-tertiary disabled:opacity-60';
@@ -18,6 +19,8 @@ const primaryPill = 'inline-flex h-11 w-full items-center justify-center gap-2.5
 export function CloudSyncControls() {
   const { status, account, error } = useCloudAccount();
   const syncError = useCloudSync((s) => s.error);
+  const syncStatus = useCloudSync((s) => s.status);
+  const lastSyncedAt = useCloudSync((s) => s.lastSyncedAt);
   const [syncOn, setSyncOn] = useState(isCloudSyncEnabled());
   const [busy, setBusy] = useState(false);
 
@@ -25,17 +28,25 @@ export function CloudSyncControls() {
     setSyncOn(isCloudSyncEnabled());
   }, [account?.uid]);
 
+  function syncNow(message: string) {
+    const user = firebaseAuth.currentUser;
+    if (!user) return;
+    setBusy(true);
+    void reconcileCloudLibrary(user)
+      .catch(() => toast(message))
+      .finally(() => setBusy(false));
+  }
+
   function toggleSync() {
     const next = !syncOn;
     setCloudSyncEnabled(next);
     setSyncOn(next);
     toast(next ? 'Dechord account sync is on' : 'Sync paused. This device’s library stays here.');
-    if (next && firebaseAuth.currentUser) {
-      setBusy(true);
-      void reconcileCloudLibrary(firebaseAuth.currentUser)
-        .catch(() => toast('Couldn’t sync just now. It will try again when you’re online.'))
-        .finally(() => setBusy(false));
-    }
+    if (next) syncNow('Couldn’t sync just now. It will try again when you’re online.');
+  }
+
+  function retrySync() {
+    syncNow('Couldn’t sync just now. It will try again when you’re online.');
   }
 
   return (
@@ -72,7 +83,14 @@ export function CloudSyncControls() {
 
         <div className="mt-3 flex flex-col gap-3 empty:hidden">
           {error && <p role="alert" className="type-callout text-secondary">{error}</p>}
-          {syncError && <p role="alert" className="type-callout text-secondary">{syncError}</p>}
+          {syncError && (
+            <div className="flex items-center gap-2">
+              <p role="alert" className="min-w-0 flex-1 type-callout text-secondary">{syncError}</p>
+              <button className={pill} onClick={retrySync} disabled={busy || syncStatus === 'syncing'}>
+                Retry
+              </button>
+            </div>
+          )}
           {!account && status !== 'signing-in' && (
             <button className={primaryPill} onClick={() => void signInToCloud()}>
               <Cloud size={18} />
@@ -83,6 +101,11 @@ export function CloudSyncControls() {
             <button className={pill} onClick={toggleSync} disabled={busy} aria-pressed={syncOn}>
               {syncOn ? 'Sync On — Pause' : 'Sync New Changes'}
             </button>
+          )}
+          {account && syncOn && (
+            <p className="type-callout text-secondary" role="status">
+              {syncStatus === 'syncing' ? 'Syncing…' : describeLastSynced(lastSyncedAt)}
+            </p>
           )}
         </div>
       </div>

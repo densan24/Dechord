@@ -43,6 +43,41 @@ Each user owns `users/{uid}/library/main` containing:
 Fields never contain local file paths or device-only track ids (`disk:`, `src:`,
 `dechord-local://`).
 
+## Playlists: identity, order and conflicts
+
+A playlist's identity is its `id`; its `tracks` are YouTube video ids, so the
+same list reopens on either device. Every change on a device — create, rename,
+add, remove, reorder — stamps the playlist's `updatedAt`.
+
+When the two devices' copies differ:
+
+- The copy with the **newer `updatedAt`** sets the title and the track order.
+- The other device's tracks are **kept**, appended in their own order, so an
+  add on one phone is not lost because the other was reordered.
+- Duplicate video ids are dropped; a track is in a playlist once.
+- Equal timestamps keep this device's order, which is the one on screen.
+- A deleted playlist is a tombstone (`deleted.playlists`) and stays deleted
+  everywhere.
+
+The timestamps are each device's own clock, so a device set far off could lose
+an ordering decision to an older edit. Track membership is never lost either
+way, and the ordering can be corrected by reordering again.
+
+Reordering is `moveTrackInPlaylist(id, videoId, toIndex)` in
+`app/src/data/music/local.ts`; it is a stamped change like any other.
+
+## Offline edits and failure
+
+- Local changes are queued by the device: a push is debounced 500 ms, and the
+  library is written to Firestore only as a merged whole.
+- A failed push (offline, refused) keeps the local library intact, shows an
+  error on the Account card, retries after 15 s doubling to 120 s, and retries
+  immediately when the browser reports it is back online.
+- The card shows the last successful sync ("Synced 5 min ago") and a **Retry**
+  button. Nothing is deleted on sign-out or on a failed sync.
+- Pre-account library entries are never uploaded (see baseline below); the
+  cloud document holds at most 200 entries per list.
+
 ## Migration and scope
 
 Sync is opt-in. Turning it on records a local baseline of the existing library; only
