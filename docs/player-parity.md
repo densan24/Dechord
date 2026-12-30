@@ -113,3 +113,7 @@ Not run: no device or emulator here, so the motion is verified by unit tests and
 ## Deliberately not adopted
 
 Anora's Wrapped, edit-song-info, YouTube tab, Rust extensions and Spotify import, and BitChord's lossless module sources, proxy settings and Discord login are not player features or need accounts/hosts Dechord does not use.
+
+## From the #28 parity pass to main
+
+Merged as `5628a18` (PR #30). The Android workflow's `main` run (100) built the APK from that commit and it succeeded; the artifact is `dechord-apk` on that run (debug APK named `Dechord-1.11.0-build100-debug.apk`, signed with a throwaway debug key because the `ANDROID_KEYSTORE_*` secrets are not set — see `docs/android-signing.md`). Nothing here was run on a phone: the sandbox has no JDK or Android SDK, so the build evidence is the GitHub Android run only.
