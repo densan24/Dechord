@@ -89,8 +89,9 @@ never enter it. Only `syncedOnly(...)` is ever written to Firestore.
   immediately when the browser reports it is back online.
 - The card shows the last successful sync ("Synced 5 min ago") and a **Retry**
   button. Nothing is deleted on sign-out or on a failed sync.
-- Pre-account library entries are never uploaded (see baseline below); the
-  cloud document holds at most 200 entries per list.
+- Pre-account library entries are never uploaded (see baseline below). One
+  Firestore document holds the whole library; at Dechord's library sizes this
+  stays well under the 1 MiB document limit.
 
 ## Migration and scope
 
