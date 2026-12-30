@@ -30,6 +30,13 @@ export interface LocalPlaylist {
   title: string;
   tracks: Track[];
   createdAt: number;
+  /**
+   * When this device last changed the playlist. The account merge compares it
+   * with the other device's copy, so a reorder or a rename made here is not
+   * silently overwritten by an older copy, and a reorder made elsewhere wins
+   * when it is the newer one.
+   */
+  updatedAt: number;
 }
 
 interface LocalState {
@@ -50,6 +57,21 @@ const EMPTY: LocalState = { likes: [], history: [], playlists: [], saved: [], ca
 let state: LocalState | null = null;
 const listeners = new Set<() => void>();
 
+/** Reads a stored playlist, filling the fields a library written before they existed. */
+function playlistOf(entry: Partial<LocalPlaylist> | null | undefined): LocalPlaylist | null {
+  if (!entry || typeof entry.id !== 'string' || typeof entry.title !== 'string' || !Array.isArray(entry.tracks)) return null;
+  const createdAt = typeof entry.createdAt === 'number' ? entry.createdAt : 0;
+  return {
+    id: entry.id,
+    title: entry.title,
+    tracks: entry.tracks.filter((track): track is Track => Boolean(track && typeof track.videoId === 'string')),
+    createdAt,
+    // A library from before the field existed is treated as last touched when
+    // it was made, so a device that has since edited it still wins the merge.
+    updatedAt: typeof entry.updatedAt === 'number' ? entry.updatedAt : createdAt,
+  };
+}
+
 function load(): LocalState {
   if (state) return state;
   try {
@@ -58,7 +80,9 @@ function load(): LocalState {
     state = {
       likes: Array.isArray(parsed?.likes) ? parsed.likes : [],
       history: Array.isArray(parsed?.history) ? parsed.history : [],
-      playlists: Array.isArray(parsed?.playlists) ? parsed.playlists : [],
+      playlists: (Array.isArray(parsed?.playlists) ? parsed.playlists : [])
+        .map((entry) => playlistOf(entry as Partial<LocalPlaylist> | null | undefined))
+        .filter((entry): entry is LocalPlaylist => entry !== null),
       saved: Array.isArray(parsed?.saved) ? parsed.saved : [],
       cards: Array.isArray(parsed?.cards) ? parsed.cards : [],
       disliked: Array.isArray(parsed?.disliked) ? parsed.disliked : [],
@@ -168,11 +192,13 @@ export function removeFromHistory(videoId: string) {
 
 export function createPlaylist(title: string, tracks: Track[] = []): LocalPlaylist {
   const current = load();
+  const now = Date.now();
   const entry: LocalPlaylist = {
     id: `dechord-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
     title: title.trim() || 'New playlist',
     tracks,
-    createdAt: Date.now(),
+    createdAt: now,
+    updatedAt: now,
   };
   current.playlists = [entry, ...current.playlists];
   save();
@@ -181,7 +207,8 @@ export function createPlaylist(title: string, tracks: Track[] = []): LocalPlayli
 
 export function renamePlaylist(id: string, title: string) {
   const current = load();
-  current.playlists = current.playlists.map((entry) => (entry.id === id ? { ...entry, title } : entry));
+  const now = Date.now();
+  current.playlists = current.playlists.map((entry) => (entry.id === id ? { ...entry, title, updatedAt: now } : entry));
   save();
 }
 
@@ -195,6 +222,7 @@ export function deletePlaylist(id: string) {
 /** Adds tracks, skipping ones the playlist already holds (as YouTube does). */
 export function addToPlaylist(id: string, tracks: Track[]) {
   const current = load();
+  const now = Date.now();
   current.playlists = current.playlists.map((entry) => {
     if (entry.id !== id) return entry;
     // Dedup against what the playlist already holds *and* within the incoming
@@ -207,16 +235,38 @@ export function addToPlaylist(id: string, tracks: Track[]) {
       have.add(track.videoId);
       added.push(track);
     }
-    return { ...entry, tracks: [...entry.tracks, ...added] };
+    if (!added.length) return entry;
+    return { ...entry, tracks: [...entry.tracks, ...added], updatedAt: now };
   });
   save();
 }
 
 export function removeTrackFromPlaylist(id: string, videoId: string) {
   const current = load();
+  const now = Date.now();
   current.playlists = current.playlists.map((entry) =>
-    entry.id === id ? { ...entry, tracks: entry.tracks.filter((track) => track.videoId !== videoId) } : entry,
+    entry.id === id ? { ...entry, tracks: entry.tracks.filter((track) => track.videoId !== videoId), updatedAt: now } : entry,
   );
+  save();
+}
+
+/**
+ * Puts [videoId] at [toIndex], as a drag handle does. The order is part of the
+ * playlist, so a reorder is a change like any other: it is stamped and synced.
+ */
+export function moveTrackInPlaylist(id: string, videoId: string, toIndex: number) {
+  const current = load();
+  const now = Date.now();
+  current.playlists = current.playlists.map((entry) => {
+    if (entry.id !== id) return entry;
+    const from = entry.tracks.findIndex((track) => track.videoId === videoId);
+    if (from < 0) return entry;
+    const tracks = [...entry.tracks];
+    const [moved] = tracks.splice(from, 1);
+    const to = Math.max(0, Math.min(toIndex, tracks.length));
+    tracks.splice(to, 0, moved!);
+    return { ...entry, tracks, updatedAt: now };
+  });
   save();
 }
 

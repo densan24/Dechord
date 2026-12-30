@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   addToPlaylist,
   createPlaylist,
@@ -8,9 +8,11 @@ import {
   isPlaylistSaved,
   likedTracks,
   history,
+  moveTrackInPlaylist,
   playlist,
   recordPlay,
   removeFromHistory,
+  removeTrackFromPlaylist,
   renamePlaylist,
   setDisliked,
   setLiked,
@@ -90,5 +92,62 @@ describe('the on-device library', () => {
     // localStorage holds the library key with the entry in it.
     const stored = JSON.parse(localStorage.getItem('dechord:library') ?? '{}') as { likes?: Track[] };
     expect(stored.likes?.[0]?.videoId).toBe('a');
+  });
+
+  it('stamps a playlist every time it is changed, so a merge can order edits', () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(1000);
+      const list = createPlaylist('Road trip');
+      expect(playlist(list.id)?.updatedAt).toBe(1000);
+      vi.setSystemTime(2000);
+      renamePlaylist(list.id, 'Road trip 2');
+      expect(playlist(list.id)?.updatedAt).toBe(2000);
+      vi.setSystemTime(3000);
+      addToPlaylist(list.id, [track('a')]);
+      expect(playlist(list.id)?.updatedAt).toBe(3000);
+      vi.setSystemTime(4000);
+      removeTrackFromPlaylist(list.id, 'a');
+      expect(playlist(list.id)?.updatedAt).toBe(4000);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('reorders a playlist and stamps the change', () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(5000);
+      const list = createPlaylist('Trip');
+      addToPlaylist(list.id, [track('a'), track('b'), track('c')]);
+      vi.setSystemTime(6000);
+      moveTrackInPlaylist(list.id, 'c', 0);
+      const saved = playlist(list.id);
+      expect(saved?.tracks.map((entry) => entry.videoId)).toEqual(['c', 'a', 'b']);
+      expect(saved?.updatedAt).toBe(6000);
+      // An index past the end puts the track last rather than losing it.
+      vi.setSystemTime(7000);
+      moveTrackInPlaylist(list.id, 'c', 99);
+      expect(playlist(list.id)?.tracks.map((entry) => entry.videoId)).toEqual(['a', 'b', 'c']);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('reads a playlist stored before it carried a change time', async () => {
+    localStorage.setItem(
+      'dechord:library',
+      JSON.stringify({
+        likes: [],
+        history: [],
+        playlists: [{ id: 'pl-old', title: 'Old', createdAt: 42, tracks: [] }],
+        saved: [],
+        cards: [],
+        disliked: [],
+      }),
+    );
+    vi.resetModules();
+    const fresh = await import('./local');
+    expect(fresh.playlist('pl-old')?.updatedAt).toBe(42);
   });
 });
