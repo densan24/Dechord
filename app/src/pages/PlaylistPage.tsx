@@ -1,21 +1,36 @@
-import { MoreHorizontal } from 'lucide-react';
+import { ArrowDownUp, MoreHorizontal } from 'lucide-react';
 import { useCallback, useState } from 'react';
 import { useParams } from 'react-router';
 import { Menu, MenuItem } from '@/components/Menu';
 import { DetailHeader, detailButton } from '@/components/music/DetailHeader';
+import { usePlaylistReorder } from '@/components/music/PlaylistReorder';
 import { playList, shuffleList } from '@/components/music/play';
 import { EmptyState, LoadError, LoadMoreError, NeedsExtension } from '@/components/music/States';
 import { TrackList } from '@/components/music/TrackList';
 import { localPlaylistId } from '@/data/music/api';
-import { usePlaylist, useYouTubeReady } from '@/data/music/queries';
+import { useMoveTrackInPlaylist, usePlaylist, useYouTubeReady } from '@/data/music/queries';
+import { nudgeIndex } from '@/data/music/reorder';
 import { useArtworkColor } from '@/lib/artworkColor';
 import { usePageTint } from '@/lib/usePageTint';
 import { openDeletePlaylist, openRenamePlaylist } from '@/shell/PlaylistDialog';
 import { PlaylistSkeleton } from '@/skeletons/PageSkeletons';
+import { toast } from '@/state/toast';
 import { detailFooter } from './pageStyles';
 
-/** Rename and Delete, for a playlist kept on this device. */
-function OwnPlaylistMenu({ playlistId, title }: { playlistId: string; title: string }) {
+/** Rename, reorder and Delete, for a playlist kept on this device. */
+function OwnPlaylistMenu({
+  playlistId,
+  title,
+  reordering,
+  canReorder,
+  onToggleReorder,
+}: {
+  playlistId: string;
+  title: string;
+  reordering: boolean;
+  canReorder: boolean;
+  onToggleReorder: () => void;
+}) {
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const close = useCallback(() => setAnchor(null), []);
   return (
@@ -31,6 +46,11 @@ function OwnPlaylistMenu({ playlistId, title }: { playlistId: string; title: str
       </button>
       {anchor && (
         <Menu anchor={anchor} onClose={close} label={title}>
+          {canReorder && (
+            <MenuItem icon={<ArrowDownUp size={16} />} checked={reordering} onSelect={() => (close(), onToggleReorder())}>
+              Reorder Songs
+            </MenuItem>
+          )}
           <MenuItem onSelect={() => (close(), openRenamePlaylist(playlistId, title))}>Rename…</MenuItem>
           <MenuItem destructive onSelect={() => (close(), openDeletePlaylist(playlistId, title))}>
             Delete Playlist…
@@ -48,6 +68,8 @@ export default function PlaylistPage() {
   const playlist = usePlaylist(id);
   const header = playlist.data?.pages[0]?.header ?? null;
   usePageTint(useArtworkColor(header?.thumbnail));
+  const [reordering, setReordering] = useState(false);
+  const moveTrack = useMoveTrackInPlaylist();
 
   const { hasNextPage, isFetchingNextPage, isFetchNextPageError, fetchNextPage } = playlist;
   const onNearEnd = useCallback(() => {
@@ -55,11 +77,35 @@ export default function PlaylistPage() {
   }, [hasNextPage, isFetchingNextPage, isFetchNextPageError, fetchNextPage]);
 
   const own = localPlaylistId(id);
+  const tracks = playlist.data?.pages.flatMap((page) => page.tracks) ?? [];
+
+  const moveRow = useCallback(
+    (from: number, to: number) => {
+      if (!own || from === to) return;
+      const moved = tracks[from];
+      if (!moved) return;
+      moveTrack.mutate(
+        { playlistId: own, videoId: moved.videoId, toIndex: to },
+        { onError: () => toast('Couldn’t reorder the playlist') },
+      );
+    },
+    [own, tracks, moveTrack.mutate],
+  );
+  const { drag, grab } = usePlaylistReorder(moveRow);
+  const nudgeRow = useCallback(
+    (index: number, delta: number) => {
+      const to = nudgeIndex(index, delta, tracks.length);
+      if (to !== index) moveRow(index, to);
+    },
+    [tracks.length, moveRow],
+  );
+
   if (missing && !own) return <NeedsExtension />;
   if (playlist.isError && !playlist.data) return <LoadError error={playlist.error} onRetry={() => void playlist.refetch()} />;
   if (!playlist.data || !header) return <PlaylistSkeleton />;
 
-  const tracks = playlist.data.pages.flatMap((page) => page.tracks);
+  const canReorder = Boolean(own) && tracks.length > 1;
+  const reorder = canReorder && reordering ? { drag, grab, nudge: nudgeRow } : undefined;
   const context = { source: { title: header.title, type: 'playlist' as const, id } };
   return (
     <>
@@ -69,10 +115,27 @@ export default function PlaylistPage() {
         canPlay={tracks.length > 0}
         onPlay={() => playList(tracks, 0, context)}
         onShuffle={() => shuffleList(tracks, context)}
-        extra={own ? <OwnPlaylistMenu playlistId={own} title={header.title} /> : null}
+        extra={
+          own ? (
+            <OwnPlaylistMenu
+              playlistId={own}
+              title={header.title}
+              reordering={reordering}
+              canReorder={canReorder}
+              onToggleReorder={() => setReordering((on) => !on)}
+            />
+          ) : null
+        }
       />
+      {reorder && (
+        <p className="mx-(--body-gutter) mb-2 type-callout text-secondary" role="status">
+          Drag a song’s handle, or use its arrow keys, to change the order. It stays in step on your other device when sync is on.
+        </p>
+      )}
       {own && !tracks.length && <EmptyState title="No songs yet" detail="Open a song’s menu and choose Add to playlist." />}
-      {(tracks.length > 0 || !own) && <TrackList tracks={tracks} variant="playlist" onNearEnd={onNearEnd} source={context.source} />}
+      {(tracks.length > 0 || !own) && (
+        <TrackList tracks={tracks} variant="playlist" onNearEnd={onNearEnd} source={context.source} reorder={reorder} />
+      )}
       {isFetchingNextPage && <div className="flex justify-center py-5 type-callout text-secondary">Loading more songs…</div>}
       {playlist.isFetchNextPageError && <LoadMoreError onRetry={() => void fetchNextPage()} />}
       <footer className={detailFooter}>

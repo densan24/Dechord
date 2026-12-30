@@ -588,6 +588,17 @@ export async function removeFromPlaylist(playlistId: string, videoId: string, _s
   local.removeTrackFromPlaylist(localPlaylistId(playlistId) ?? playlistId, videoId);
 }
 
+/**
+ * Puts [videoId] at [toIndex] in one of this device's playlists. The order is
+ * part of the playlist, so the move is stamped and reaches the other device on
+ * the next sync, exactly like an add or a rename.
+ */
+export async function moveTrackInPlaylist(playlistId: string, videoId: string, toIndex: number): Promise<void> {
+  const own = localPlaylistId(playlistId);
+  if (!own) throw new Error('Only playlists on this device can be reordered');
+  local.moveTrackInPlaylist(own, videoId, toIndex);
+}
+
 /** Removes a row from the history; the row's token *is* the video id here. */
 export async function removeFromHistory(videoId: string): Promise<void> {
   local.removeFromHistory(videoId);

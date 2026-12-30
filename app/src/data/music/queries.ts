@@ -35,6 +35,7 @@ import {
   setListSaved,
   setTrackLiked,
   setTrackDisliked,
+  moveTrackInPlaylist,
   removeFromPlaylist,
   removeFromHistory,
   type LikeStatus,
@@ -310,6 +311,22 @@ export function useSetDisliked() {
       void queryClient.invalidateQueries({ queryKey: ['music', 'library', 'songs'] });
       void queryClient.invalidateQueries({ queryKey: ['music', 'playlist', LIKED_MUSIC_PLAYLIST] });
       void queryClient.invalidateQueries({ queryKey: ['music', 'playlist', `VL${LIKED_MUSIC_PLAYLIST}`] });
+    },
+  });
+}
+
+/**
+ * Reorders a row in one of this device's playlists. The playlist's page is
+ * redrawn from the local library, and the new order is stamped for sync.
+ */
+export function useMoveTrackInPlaylist() {
+  return useMutation({
+    mutationFn: ({ playlistId, videoId, toIndex }: { playlistId: string; videoId: string; toIndex: number }) =>
+      moveTrackInPlaylist(playlistId, videoId, toIndex),
+    onSettled: (_data, _error, { playlistId }) => {
+      const bare = playlistId.replace(/^VL/, '');
+      void queryClient.invalidateQueries({ queryKey: ['music', 'playlist', bare] });
+      void queryClient.invalidateQueries({ queryKey: ['music', 'playlist', `VL${bare}`] });
     },
   });
 }

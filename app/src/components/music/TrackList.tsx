@@ -1,5 +1,5 @@
 import { useVirtualizer } from '@tanstack/react-virtual';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { PrefetchLink } from '@/components/PrefetchLink';
 import { PauseIcon, PlayIcon } from '@/components/icons/Transport';
 import type { ArtistRef, Track } from '@/data/music/types';
@@ -9,6 +9,7 @@ import { ExplicitBadge } from './ExplicitBadge';
 import { albumHref, artistHref, formatDuration } from './links';
 import { playList, playTrack, prepareTrack, type ListContext } from './play';
 import { isTrackRowCurrent } from './nowPlayingMatch';
+import { ReorderHandle } from './PlaylistReorder';
 import { PlayingIndicator } from './PlayingIndicator';
 import { TrackMenu } from './TrackMenu';
 
@@ -31,6 +32,13 @@ interface TrackListProps {
   source?: ListContext['source'];
   /** Optional override when playing a filtered subset while queueing from the full list. */
   onPlayTrack?: (track: Track, index: number) => void;
+  /** Reordering a playlist on this device (PlaylistPage owns the drag). */
+  reorder?: {
+    drag: { from: number; over: number } | null;
+    grab: (event: ReactPointerEvent<HTMLElement>, index: number) => void;
+    /** Moves a row one slot up or down, for the handle's arrow keys and buttons. */
+    nudge: (index: number, delta: number) => void;
+  };
 }
 
 /* Track lists (report §3 album rows, §14 playlist rows). */
@@ -97,9 +105,13 @@ interface RowProps {
   fallbackArtists?: ArtistRef[];
   source?: ListContext['source'];
   onPlayRow: () => void;
+  /** Index in the playlist, for a reorder drag. */
+  index: number;
+  length: number;
+  reorder?: TrackListProps['reorder'];
 }
 
-function Row({ track, variant, position, fallbackArtwork, fallbackArtists, source, onPlayRow }: RowProps) {
+function Row({ track, variant, position, fallbackArtwork, fallbackArtists, source, onPlayRow, index, length, reorder }: RowProps) {
   const current = usePlayer((s) =>
     isTrackRowCurrent(s.nowPlaying, s.nowPlaying ? (s.queue[s.index]?.source ?? null) : null, track, {
       source,
@@ -112,13 +124,19 @@ function Row({ track, variant, position, fallbackArtwork, fallbackArtists, sourc
   const onPlay = () => (unavailable ? undefined : current ? togglePlay() : onPlayRow());
   // A finger plays a row with one tap anywhere on it, as in the phone apps; a mouse still takes two clicks.
   const touched = useRef(false);
+  const dragging = reorder?.drag?.from === index;
+  const dropAt = reorder?.drag && reorder.drag.over === index && reorder.drag.from !== index;
 
   return (
     <div
-      className={`${row} ${rowVariant[variant]}`}
+      className={`${row} ${rowVariant[variant]} ${dragging ? 'opacity-40' : ''} ${
+        dropAt ? 'before:border-t-2 before:border-t-key!' : ''
+      }`}
       data-variant={variant}
       data-current={current || undefined}
       data-unavailable={unavailable}
+      data-playlist-at={reorder ? index : undefined}
+      data-dragging={dragging || undefined}
       title={unavailable === 'matching' ? 'Looking for this on YouTube Music…' : unavailable === 'missing' ? 'Not found on YouTube Music' : undefined}
       onPointerDown={(event) => (touched.current = event.pointerType === 'touch')}
       onClick={(event) => {
@@ -127,6 +145,15 @@ function Row({ track, variant, position, fallbackArtwork, fallbackArtists, sourc
       onDoubleClick={() => !touched.current && onPlay()}
     >
       <div className={`${cell} gap-3`}>
+        {reorder && (
+          <ReorderHandle
+            title={track.title}
+            index={index}
+            length={length}
+            onGrab={reorder.grab}
+            onNudge={reorder.nudge}
+          />
+        )}
         <div className={`relative grid w-10 shrink-0 place-items-center ${variant === 'playlist' ? ' ms-[7px]' : ''}`}>
           {variant === 'playlist' ? (
             <>
@@ -228,7 +255,7 @@ function Header() {
  * hover fill, the number (or artwork) turning into a play button. Long lists
  * are virtualized against the page's scroll container (prompt §3).
  */
-export function TrackList({ tracks, variant, fallbackArtwork, fallbackArtists, onNearEnd, source, onPlayTrack }: TrackListProps) {
+export function TrackList({ tracks, variant, fallbackArtwork, fallbackArtists, onNearEnd, source, onPlayTrack, reorder }: TrackListProps) {
   const playRow = (i: number) => {
     const track = tracks[i]!;
     if (onPlayTrack) return onPlayTrack(track, i);
@@ -242,7 +269,9 @@ export function TrackList({ tracks, variant, fallbackArtwork, fallbackArtists, o
   const container = useRef<HTMLDivElement>(null);
   const [scrollElement, setScrollElement] = useState<HTMLElement | null>(null);
   useEffect(() => setScrollElement(document.getElementById('scrollable-page')), []);
-  const virtual = tracks.length >= VIRTUALIZE_FROM;
+  // Dragging a row needs every row in the DOM, so a reorder puts the list on
+  // the plain path for the length of the drag; it returns to virtualized after.
+  const virtual = tracks.length >= VIRTUALIZE_FROM && !reorder?.drag;
 
   const virtualizer = useVirtualizer({
     count: virtual ? tracks.length : 0,
@@ -260,7 +289,7 @@ export function TrackList({ tracks, variant, fallbackArtwork, fallbackArtists, o
   }, [last?.index, tracks.length, virtual, onNearEnd]);
 
   return (
-    <div className="mx-(--body-gutter) type-callout text-secondary" data-variant={variant} role="table" aria-label="Songs">
+    <div className="mx-(--body-gutter) type-callout text-secondary" data-variant={variant} role="table" aria-label="Songs" data-playlist-scroller={reorder ? '' : undefined}>
       {variant === 'playlist' && <Header />}
       <div ref={container}>
         {virtual ? (
@@ -280,10 +309,13 @@ export function TrackList({ tracks, variant, fallbackArtwork, fallbackArtists, o
                   track={tracks[item.index]!}
                   variant={variant}
                   position={item.index + 1}
+                  index={item.index}
+                  length={tracks.length}
                   fallbackArtwork={fallbackArtwork}
                   fallbackArtists={fallbackArtists}
                   source={source}
                   onPlayRow={() => playRow(item.index)}
+                  reorder={reorder}
                 />
               </div>
             ))}
@@ -295,10 +327,13 @@ export function TrackList({ tracks, variant, fallbackArtwork, fallbackArtists, o
               track={track}
               variant={variant}
               position={i + 1}
+              index={i}
+              length={tracks.length}
               fallbackArtwork={fallbackArtwork}
               fallbackArtists={fallbackArtists}
               source={source}
               onPlayRow={() => playRow(i)}
+              reorder={reorder}
             />
           ))
         )}
