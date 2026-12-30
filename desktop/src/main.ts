@@ -35,6 +35,7 @@ import {
 } from './exclusiveAudio';
 import { serveConnect } from './connect/ipc';
 import { serveUpdates } from './updates';
+import { serveScrobbling } from './scrobble';
 
 
 /**
@@ -396,6 +397,8 @@ app.whenReady().then(async () => {
   serveConnect(() => mainWindow, fromPage);
   // Software updates from densan24/Dechord's releases (updates.ts).
   serveUpdates(() => mainWindow, fromPage);
+  // Scrobbling to Last.fm, ListenBrainz and Resonance (scrobble.ts).
+  serveScrobbling(() => mainWindow, fromPage);
 
   // The app's own folder in the user's Music directory, and its JSON config.
   ipcMain.handle('dechord-app:get-root', (event) => (fromPage(event) ? ensureAppFolders() : null));

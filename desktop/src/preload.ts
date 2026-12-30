@@ -151,6 +151,24 @@ contextBridge.exposeInMainWorld('dechordDesktop', {
       return () => ipcRenderer.removeListener('dechord-connect:event', handler);
     },
   },
+  // Last.fm, ListenBrainz and Resonance scrobbling (desktop/src/scrobble.ts).
+  scrobbling: {
+    snapshot: () => ipcRenderer.invoke('dechord-scrobble:snapshot'),
+    set: (change: unknown) => ipcRenderer.invoke('dechord-scrobble:set', change),
+    connectLastfm: () => ipcRenderer.invoke('dechord-scrobble:lastfm-connect'),
+    cancelLastfm: () => ipcRenderer.invoke('dechord-scrobble:lastfm-cancel'),
+    connectListenBrainz: (token: string) => ipcRenderer.invoke('dechord-scrobble:listenbrainz-connect', token),
+    connectResonance: (details: { server: string; username: string; apiKey: string }) =>
+      ipcRenderer.invoke('dechord-scrobble:resonance-connect', details),
+    disconnect: (service: string) => ipcRenderer.invoke('dechord-scrobble:disconnect', service),
+    nowPlaying: (track: unknown, positionSec: number) => ipcRenderer.send('dechord-scrobble:now-playing', track, positionSec),
+    listen: (play: unknown) => ipcRenderer.send('dechord-scrobble:listen', play),
+    onChange: (callback: (snapshot: unknown) => void) => {
+      const handler = (_event: unknown, value: unknown) => callback(value);
+      ipcRenderer.on('dechord-scrobble:event', handler);
+      return () => ipcRenderer.removeListener('dechord-scrobble:event', handler);
+    },
+  },
   updates: {
     snapshot: () => ipcRenderer.invoke('dechord-update:snapshot'),
     check: () => ipcRenderer.invoke('dechord-update:check'),

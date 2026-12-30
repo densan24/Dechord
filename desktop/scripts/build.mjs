@@ -21,6 +21,10 @@ const vitePath = createRequire(`${appDir}package.json`).resolve('vite');
 const { loadEnv } = await import(pathToFileURL(vitePath).href);
 const appEnv = { ...loadEnv('production', appDir, 'DECHORD_'), ...process.env };
 const addonAuthUrl = (appEnv.DECHORD_ADDON_AUTH_URL ?? '').trim();
+// Scrobbling (src/scrobble.ts): Last.fm signs its calls with a shared secret, so both stay in the main process.
+const lastfmApiKey = (appEnv.DECHORD_LASTFM_API_KEY ?? '').trim();
+const lastfmSecret = (appEnv.DECHORD_LASTFM_SHARED_SECRET ?? '').trim();
+if (!lastfmApiKey || !lastfmSecret) console.warn('DECHORD_LASTFM_API_KEY / DECHORD_LASTFM_SHARED_SECRET are not set (app/.env.local): Last.fm scrobbling won’t connect in this build.');
 if (!addonAuthUrl) console.warn('DECHORD_ADDON_AUTH_URL is not set (app/.env.local): addons that ask for Dechord auth won’t work in this build.');
 
 if (process.argv.includes('--with-app')) {
@@ -47,6 +51,8 @@ const common = {
     'import.meta.env.FIREFOX': 'false',
     __DISCORD_PRESENCE__: 'true',
     __ADDON_AUTH_URL__: JSON.stringify(addonAuthUrl),
+    __LASTFM_API_KEY__: JSON.stringify(lastfmApiKey),
+    __LASTFM_SECRET__: JSON.stringify(lastfmSecret),
   },
 };
 
