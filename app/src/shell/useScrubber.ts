@@ -74,8 +74,6 @@ export function useScrubber(pausedByHost = false) {
   const bar = useRef<HTMLDivElement>(null);
   const elapsed = useRef<HTMLSpanElement>(null);
   const remaining = useRef<HTMLSpanElement>(null);
-  /** "Mixing", in the times' place while an Automix blend runs (the phone's MixingLabel). */
-  const mixLabel = useRef<HTMLSpanElement>(null);
   const pulse = useRef<Pulse>({ cover: 0, depth: 0, phase: 0, locked: false, last: performance.now() });
   const status = usePlayer((s) => s.status);
   const deck = usePlayer((s) => s.deck);
@@ -107,12 +105,6 @@ export function useScrubber(pausedByHost = false) {
       element.style.transform = `scaleX(${progress})`;
       if (mix.active || lastMixActive) {
         element.style.opacity = mix.active ? String(mix.alpha) : '';
-        if (mixLabel.current) {
-          for (const span of [elapsed.current, remaining.current]) {
-            if (span) span.style.opacity = mix.active ? String(1 - mix.cover) : '';
-          }
-          mixLabel.current.style.opacity = mix.active ? String(mix.cover * (0.35 + 0.65 * mix.alpha)) : '0';
-        }
         lastMixActive = mix.active;
       }
       const nextElapsed = clock(time);
@@ -132,12 +124,6 @@ export function useScrubber(pausedByHost = false) {
     draw();
     const resetMixStyles = () => {
       element.style.opacity = '';
-      if (mixLabel.current) {
-        for (const span of [elapsed.current, remaining.current]) {
-          if (span) span.style.opacity = '';
-        }
-        mixLabel.current.style.opacity = '0';
-      }
     };
     if (pausedByHost || !audio) {
       return () => {
@@ -184,5 +170,5 @@ export function useScrubber(pausedByHost = false) {
     onPointerCancel: () => setDragging(null),
   };
 
-  return { bar, elapsed, remaining, mixLabel, dragging: dragging !== null, handlers };
+  return { bar, elapsed, remaining, dragging: dragging !== null, handlers };
 }
