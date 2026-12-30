@@ -1,4 +1,4 @@
-﻿import { ChevronDown, Maximize, Minimize } from 'lucide-react';
+import { ChevronDown, Maximize, Minimize } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useLocation } from 'react-router';
 import {
@@ -23,6 +23,7 @@ import { useTrackMotion } from '@/data/apple/motionArt';
 import { config } from '@/config';
 import { highestArtwork, sizedArtwork } from '@/lib/artwork';
 import { PHONE_QUERY, useMediaQuery } from '@/lib/useMediaQuery';
+import { LANDSCAPE_QUERY, WIDE_PLAYER_QUERY, artSize, playerColumnClass, playerControlsClass, playerGridClass } from './playerLayout';
 import { useDownloads } from '@/playback/downloadedStore';
 import { usePlayer } from '@/state/player';
 import { selectHasNext } from '@/state/selectHasNext';
@@ -35,6 +36,7 @@ import { Credits, PageLink, pageLink } from './Lcd';
 import { LyricPreview } from './LyricPreview';
 import { LyricsPanel, preloadLyricFont } from './LyricsPanel';
 import { MeshBackdrop } from './MeshBackdrop';
+import { MixingLabel } from './MixingLabel';
 import { albumPageFor } from './nowPlayingLinks';
 import { UpNext } from './UpNext';
 import { MixWindowHighlight, NerdStats } from './NerdStats';
@@ -119,7 +121,7 @@ function useWindowFullScreen(open: boolean): { maximized: boolean; fullscreen: b
 
 /** The seek line under the track's names: thicker on hover, with the times beneath its ends. */
 function Scrubber({ paused = false }: { paused?: boolean }) {
-  const { bar, elapsed, remaining, mixLabel, dragging, handlers } = useScrubber(paused);
+  const { bar, elapsed, remaining, mixLabel, qualityLabel, dragging, handlers } = useScrubber(paused);
   const { sheenVisible } = useVersionSwitching();
   return (
     <div className="group/scrub" data-dragging={dragging || undefined}>
@@ -145,25 +147,14 @@ function Scrubber({ paused = false }: { paused?: boolean }) {
       </div>
       <div className="relative mt-0.5 flex justify-between type-[500_11px/14px] tabular-nums text-tertiary">
         <span ref={elapsed} />
-        {/* The phone's badge between the timestamps: Lossless, Hi-Res Lossless, High quality, Upgrading quality. */}
-        <span className="pointer-events-none absolute inset-x-0 flex justify-center">
-          <QualityBadge />
-        </span>
+        {/* The badge between the timestamps: Lossless, Hi-Res Lossless, Dolby Atmos, Upgrading quality. */}
         <span
-          ref={mixLabel}
-          role="button"
-          tabIndex={-1}
-          onClick={(e) => {
-            if (!usePlayer.getState().mixing) return;
-            e.stopPropagation();
-            useUi.getState().setAutomixOverviewOpen(true);
-          }}
-          className="pointer-events-none absolute inset-x-0 text-center text-secondary opacity-0 data-active:pointer-events-auto data-active:cursor-pointer"
-          data-active={usePlayer((s) => s.mixing) || undefined}
-          aria-hidden="true"
+          ref={qualityLabel}
+          className="pointer-events-none absolute inset-x-0 flex justify-center will-change-[opacity,transform] [&[data-hidden]_button]:pointer-events-none"
         >
-          Mixing
+          <QualityBadge preserveDuringMix />
         </span>
+        <MixingLabel labelRef={mixLabel} className="absolute inset-x-0 flex justify-center text-secondary" />
         <span ref={remaining} />
       </div>
     </div>
@@ -401,6 +392,10 @@ export function FullScreenPlayer() {
   const close = useRef<HTMLButtonElement>(null);
   // The volume row is the phone's; wider screens keep the corner speaker.
   const volumeRow = useMediaQuery(PHONE_QUERY) || config.native;
+  // A phone on its side is short and wide: the deck gets a compact two-column layout.
+  const phoneLandscape = useMediaQuery(LANDSCAPE_QUERY);
+  // A tablet (or a desktop window) is wide enough for the full two-column deck.
+  const widePlayer = useMediaQuery(WIDE_PLAYER_QUERY);
   const lyricPreview = useLyricsSettings((s) => s.preview);
   // As BitChord does: reading along shouldn't need a tap to keep the screen awake.
   useKeepScreenOn(panel === 'lyrics' && fullScreenPhase === 'open');
@@ -842,13 +837,23 @@ export function FullScreenPlayer() {
         ref={rootRef}
         // Over everything but menus and dialogs, which portal above it. The on-dark colours come from tokens.css (data-full-screen).
         // --art, the artwork's side: Apple's 461px at 1440px wide, and never taller than the screen leaves room for.
-        className={`fixed inset-0 z-[calc(var(--z-contextual-menus)-2)] isolate overflow-hidden text-primary [contain:strict] [transform:translate3d(0,0,0)] [--art:min(32vw,calc(100dvh-330px-var(--extra-rows)),720px)] max-md:[--art:min(84vw,calc(100dvh-330px-var(--extra-rows)),420px)] ${isClosing ? ' pointer-events-none' : ''}${theater && playing && idle ? ' cursor-none' : ''}`}
+        className={`fixed inset-0 z-[calc(var(--z-contextual-menus)-2)] isolate overflow-hidden text-primary [contain:strict] [transform:translate3d(0,0,0)] max-md:[--art:min(84vw,calc(100dvh-330px-var(--extra-rows)),420px)] ${isClosing ? ' pointer-events-none' : ''}${theater && playing && idle ? ' cursor-none' : ''}`}
+        style={
+          {
+            // --art, the artwork's side: Apple's 461px at 1440px wide, never
+            // taller than the screen leaves room for. A landscape phone bounds
+            // it by the short side instead, or the desktop subtraction leaves
+            // it only a few pixels.
+            '--art': artSize({ phoneLandscape }),
+            '--extra-rows': `${(lyricPreview ? 36 : 0) + (volumeRow ? 52 : 0)}px`,
+          } as React.CSSProperties
+        }
         role="dialog"
         aria-modal="true"
         aria-label="Now Playing"
         data-full-screen
         data-paused={!playing || undefined}
-        style={{ '--extra-rows': `${(lyricPreview ? 36 : 0) + (volumeRow ? 52 : 0)}px` } as React.CSSProperties}
+        data-wide-player={widePlayer || undefined}
         onPointerMove={wake}
         onPointerDown={handleTopPullDown}
         onKeyDown={wake}
@@ -918,25 +923,18 @@ export function FullScreenPlayer() {
 
       {/* Apple's grid areas "controls lyrics": the artwork column, then the lyrics. */}
       <div
-        className={
-          theater
-            ? `absolute inset-x-0 bottom-0 flex justify-center bg-[linear-gradient(to_top,rgb(0_0_0/0.72),rgb(0_0_0/0.35)_55%,transparent)] px-6 pt-32 pb-16 transition-[opacity,padding] duration-300 ease-panel ${hidden}${videoLyricsOpen ? ' sm:pe-[364px]' : ''}`
-            : `grid h-full items-center justify-center gap-x-[clamp(48px,7vw,144px)] px-[clamp(24px,9vw,144px)] py-16 max-md:px-6 max-md:pb-18 ${
-                column
-                  ? 'grid-cols-[var(--art)_minmax(0,38vw)] max-md:grid-cols-[minmax(0,1fr)] max-md:grid-rows-[minmax(0,1fr)_auto] max-md:items-stretch max-md:gap-y-4'
-                  : 'grid-cols-[var(--art)] max-md:grid-cols-[minmax(0,420px)]'
-              }`
-        }
+        className={`${playerGridClass({ theater, column, phoneLandscape })}${theater ? ` ${hidden}${videoLyricsOpen ? ' sm:pe-[364px]' : ''}` : ''}`}
         data-lyrics={column || undefined}
       >
         <section
           ref={playerColRef}
-          className={
-            theater ? 'flex w-[min(720px,100%)] min-w-0 flex-col' : `flex w-(--art) min-w-0 flex-col max-md:w-full ${column ? 'max-md:order-2' : ''}`
-          }
+          className={playerColumnClass({ theater, column, phoneLandscape })}
           aria-label="Player"
         >
-          <div ref={artSlotRef} className={`w-(--art) max-md:mx-auto ${column ? 'max-md:hidden' : ''} ${theater ? 'hidden' : ''}`}>
+          <div
+            ref={artSlotRef}
+            className={`w-(--art) ${phoneLandscape ? 'shrink-0' : 'max-md:mx-auto'} ${column && !phoneLandscape ? 'max-md:hidden' : ''} ${theater ? 'hidden' : ''}`}
+          >
             <div ref={artFlyRef} className="origin-center">
               <div ref={artSwipeRef} className="touch-none" {...artSwipe}>
                 {/* Shrinks a touch while paused, as Apple's does. Beside a column, a music video plays here at 16:9. */}
@@ -994,7 +992,7 @@ export function FullScreenPlayer() {
             </div>
           </div>
 
-          <div data-fs-controls className="will-change-[transform,opacity]">
+          <div data-fs-controls className={playerControlsClass({ phoneLandscape })}>
             <div className={`flex items-center gap-3 ${theater ? '' : ' mt-[clamp(20px,3.2vh,32px)]'}${column ? ' max-md:mt-0' : ''}`}>
             {/* As the mini player's: the title opens the album, each credited name its artist. */}
             <div className="flex min-w-0 flex-1 flex-col gap-0.5">

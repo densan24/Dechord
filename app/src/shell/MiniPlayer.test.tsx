@@ -122,3 +122,4 @@ describe('MiniPlayer', () => {
     expect(useUi.getState().fullScreen).toBe(true);
   });
 });
+

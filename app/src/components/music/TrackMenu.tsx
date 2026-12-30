@@ -87,8 +87,10 @@ import { useTrackLog } from '@/playback/trackLog';
 import { useVersionSwitch, versionsOf } from '@/playback/versionSwitch';
 import { PillLoader } from '@/components/PillLoader';
 import { describeStream } from '@/shell/NerdStats';
+import { artistCredits, artistOpenTarget } from '@/lib/artistCredits';
 import { albumPageFor, artistPageFor } from '@/shell/nowPlayingLinks';
 import { openNewPlaylist } from '@/shell/PlaylistDialog';
+import { ArtistChoices } from './ArtistChoices';
 import { openSongInfo } from '@/shell/SongInfoDialog';
 import { convertVersion, revertToOriginal, SPEED_MAX, SPEED_MIN, SPEED_STEP, upgradeQuality, usePlayer } from '@/state/player';
 import { useKaraoke } from '@/playback/karaoke/store';
@@ -531,7 +533,7 @@ function NowPlayingItems({ track, onClose }: { track: Track; onClose: () => void
   const missing = useVersionSwitch((s) => s.missing.includes(track.videoId));
   if (!current || !ownSong) return null;
 
-  const isVideo = versions.data?.isVideo ?? !track.album;
+  const isVideo = versions.data?.isVideo ?? track.video ?? !track.album;
   const onAddon = stream?.mode === 'addon';
   const copyRow = config.desktop && (addonsOn || onAddon);
   const versionRow = !inParty;
@@ -704,7 +706,7 @@ function TrackMenuItems({
   source?: QueueSource | null;
   onClose: () => void;
 }) {
-  const [view, setView] = useState<'main' | 'playlists' | 'sleep-timer' | 'lyrics-offset' | 'speed'>('main');
+  const [view, setView] = useState<'main' | 'playlists' | 'sleep-timer' | 'lyrics-offset' | 'speed' | 'artist'>('main');
   const speed = usePlayer((s) => s.speed);
   const speedHeld = useSpeedHold();
   const signedIn = useSignedIn();
@@ -715,6 +717,8 @@ function TrackMenuItems({
   const navigate = useNavigate();
   const removeFromPlaylist = useRemoveFromPlaylist();
   const removeFromHistory = useRemoveFromHistory();
+  // The same credits the LCD links: a single unlinked byline ("A & B") is split into its names.
+  const artistTarget = artistOpenTarget(artistCredits('', track.artists));
 
   if (view === 'playlists') {
     return <PlaylistChoices tracks={[track]} onDone={onClose} onBack={() => setView('main')} />;
@@ -728,6 +732,15 @@ function TrackMenuItems({
   if (view === 'speed') {
     return <SpeedChoices onBack={() => setView('main')} />;
   }
+  if (view === 'artist' && artistTarget?.pick) {
+    return (
+      <ArtistChoices
+        artists={artistTarget.artists}
+        onBack={() => setView('main')}
+        onPick={(artist) => go(() => artistPageFor(track.videoId, artist))}
+      />
+    );
+  }
 
   const { playNext, addToQueue, startRadio } = usePlayer.getState();
   const nowPlaying = variant === 'now-playing';
@@ -738,9 +751,9 @@ function TrackMenuItems({
       ? track.historyToken!
       : null;
   const showPlaylistGroup = (signedIn && !isAddonTrack) || !!removal;
-  const artistNames = track.artists.map((a) => a.name).filter(Boolean).join(', ');
+  const artistNames = artistTarget?.artists.map((a) => a.name).join(', ') ?? '';
   const showAlbum = !isAddonTrack && Boolean(track.album?.id || track.album?.name || nowPlaying);
-  const showArtist = !isAddonTrack && track.artists.length > 0;
+  const showArtist = !isAddonTrack && artistTarget !== null;
   const fallbackQuery = [track.title, artistNames].filter(Boolean).join(' ');
 
   /** Opens a page whose address may need a lookup first; the full player closes as the route changes. */
@@ -840,7 +853,16 @@ function TrackMenuItems({
         <MenuItem
           icon={<ArtistIcon size={17} />}
           description={artistNames || null}
-          onSelect={() => go(() => artistPageFor(track.videoId, track.artists[0]!))}
+          trailing={artistTarget?.pick ? <ChevronRight size={14} /> : null}
+          onSelect={() => {
+            if (!artistTarget) return;
+            // A collaboration opens a picker, as on the phone (ArtistPickerDialog).
+            if (artistTarget.pick) {
+              setView('artist');
+            } else {
+              go(() => artistPageFor(track.videoId, artistTarget.artists[0]!));
+            }
+          }}
         >
           Open artist
         </MenuItem>

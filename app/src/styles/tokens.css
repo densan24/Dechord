@@ -41,7 +41,7 @@
   --player-bottom-offset: 20px;
   --side-panel-width: 300px;
   --mobile-top-bar-height: 52px;
-  --mini-player-height: 52px;
+  --mini-player-height: 56px; /* the phone's compact bar (BitChord's 56dp MiniPlayer) */
   /* The phone's bottom navigation (shell/PhoneDock.tsx): the player over the tabs. */
   --phone-tab-bar-height: 58px;
   --phone-dock-lift: 8px; /* above the bottom edge or the system's gesture bar */

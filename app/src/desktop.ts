@@ -255,6 +255,20 @@ interface DesktopApi {
     stop(): Promise<void>;
     onStateChange(callback: (state: ExclusiveAudioState) => void): () => void;
   };
+  /** Last.fm, ListenBrainz and Resonance scrobbling (desktop/src/scrobble.ts). */
+  scrobbling?: {
+    snapshot(): Promise<ScrobbleSnapshot | null>;
+    set(change: ScrobbleSettingsChange): Promise<ScrobbleSnapshot | null>;
+    /** Opens last.fm in the browser to approve Dechord; the snapshot follows the sign-in. */
+    connectLastfm(): Promise<ScrobbleSnapshot | null>;
+    cancelLastfm(): Promise<ScrobbleSnapshot | null>;
+    connectListenBrainz(token: string): Promise<{ ok: boolean; error?: string }>;
+    connectResonance(details: { server: string; username: string; apiKey: string }): Promise<{ ok: boolean; error?: string }>;
+    disconnect(service: ScrobbleService): Promise<ScrobbleSnapshot | null>;
+    nowPlaying(track: ScrobbleTrack, positionSec: number): void;
+    listen(play: { track: ScrobbleTrack; startedAt: number; startedAtMs?: number; endedAtMs?: number; services: ScrobbleService[] }): void;
+    onChange(callback: (snapshot: ScrobbleSnapshot) => void): () => void;
+  };
   /** Software updates from the app's GitHub releases (desktop/src/updates.ts). */
   updates?: {
     snapshot(): Promise<UpdateSnapshot | null>;
@@ -276,6 +290,61 @@ interface DesktopApi {
     send(id: string, message: SessionMessage): Promise<boolean>;
     onEvent(callback: (event: ConnectEvent) => void): () => void;
   };
+}
+
+export type ScrobbleService = 'lastfm' | 'listenbrainz' | 'resonance';
+
+export interface ScrobbleTrack {
+  title: string;
+  artist: string;
+  album: string | null;
+  /** 0 when unknown. */
+  durationSec: number;
+}
+
+export interface ScrobbleRules {
+  /** A track this long or shorter is never scrobbled. */
+  minDurationSec: number;
+  /** How much of a track must play before it counts (0.1–1)… */
+  delayPercent: number;
+  /** …or this many seconds, whichever comes first. */
+  delaySeconds: number;
+}
+
+/** The scrobblers' accounts and switches; never their credentials (desktop/src/scrobble.ts). */
+export interface ScrobbleSnapshot {
+  lastfm: {
+    /** Whether this build has Last.fm's API key at all. */
+    available: boolean;
+    username: string | null;
+    connected: boolean;
+    scrobble: boolean;
+    nowPlaying: boolean;
+    primaryArtistOnly: boolean;
+    /** Waiting for the person to approve Dechord on last.fm. */
+    signingIn: boolean;
+    error: string | null;
+  };
+  listenbrainz: { connected: boolean; username: string | null; enabled: boolean; primaryArtistOnly: boolean };
+  resonance: {
+    connected: boolean;
+    server: string;
+    username: string;
+    enabled: boolean;
+    nowPlaying: boolean;
+    primaryArtistOnly: boolean;
+    thresholdPercent: number;
+  };
+  rules: ScrobbleRules;
+  /** Listens still waiting for their service. */
+  pending: number;
+}
+
+export interface ScrobbleSettingsChange {
+  lastfm?: Partial<Pick<ScrobbleSnapshot['lastfm'], 'scrobble' | 'nowPlaying' | 'primaryArtistOnly'>>;
+  listenbrainz?: Partial<Pick<ScrobbleSnapshot['listenbrainz'], 'enabled' | 'primaryArtistOnly'>>;
+  resonance?: Partial<Pick<ScrobbleSnapshot['resonance'], 'enabled' | 'nowPlaying' | 'primaryArtistOnly' | 'thresholdPercent'>>;
+  rules?: Partial<ScrobbleRules>;
 }
 
 /** A release of densan24/Dechord newer than this app (desktop/src/updateRelease.ts). */

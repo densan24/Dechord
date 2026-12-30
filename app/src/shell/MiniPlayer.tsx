@@ -96,7 +96,19 @@ export function MiniPlayer({ folded = false }: { folded?: boolean }) {
           onClick={open}
         >
           {/* A music video plays here in small, at 16:9, as in the desktop pill. */}
-          <span data-pill-artwork data-mini-art className={`relative shrink-0 overflow-hidden rounded-[8px] ${folded ? 'h-8' : 'h-9'} ${video ? (folded ? 'w-[57px] bg-black' : 'w-16 bg-black') : folded ? 'w-8 bg-joe' : 'w-9 bg-joe'}`}>
+          <span
+            data-pill-artwork
+            data-mini-art
+            className={`relative shrink-0 overflow-hidden rounded-[8px] ${
+              folded
+                ? video
+                  ? 'h-8 w-[57px] bg-black'
+                  : 'size-8 bg-joe'
+                : video
+                  ? 'h-10 w-16 bg-black'
+                  : 'size-10 bg-joe'
+            }`}
+          >
             {artworkUrl && (
               <img
                 key={artworkUrl}

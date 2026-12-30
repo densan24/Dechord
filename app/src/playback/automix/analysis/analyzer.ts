@@ -3,7 +3,9 @@
 // Dechord: the audio comes from YouTube (fetchTrackAudio) instead of a local
 // file, the queue is keyed by video id and takes priorities, and results are
 // kept in memory as well as IndexedDB so the mix loop can read them synchronously.
+import { isAddonKey } from '@/addons/resolve';
 import { collectGarbage } from '@/lib/gc';
+import { useKaraoke } from '@/playback/karaoke/store';
 import { trackLog } from '@/playback/trackLog';
 import { getAnalysis, putAnalysis } from '../db';
 import { fetchTrackAudio, type TrackAudio } from '../fetchAudio';
@@ -13,7 +15,8 @@ import { BEAT_SR, VOCAL_WINDOW_SEC } from './models';
 import type { TrackAnalysis, TrackTags } from './types';
 import { ANALYSIS_VERSION } from './types';
 
-export type AnalysisStatus = 'pending' | 'analyzing' | 'done' | 'error';
+/** 'skipped': a track picked from an addon, which Automix doesn't measure (as on the phone). */
+export type AnalysisStatus = 'pending' | 'analyzing' | 'done' | 'error' | 'skipped';
 
 /** A failed analysis is asked for again after this long. */
 const RETRY_FAILED_MS = 60_000;
@@ -63,6 +66,23 @@ class Analyzer {
   /** Dechord: each recent track's compressed audio (~5 MB), so a mix can decode the bars it loops. */
   private readonly bytes = new Map<string, Promise<TrackAudio>>();
 
+  /**
+   * Nothing is analysed while Karaoke is on: its vocal mask needs all the CPU
+   * it can get to stay ahead of playback, and a pass beside it would be for a
+   * mix that can't happen either (Karaoke holds the mix). The queue runs again
+   * once it is off.
+   */
+  private get held(): boolean {
+    return useKaraoke.getState().on;
+  }
+
+  constructor() {
+    useKaraoke.subscribe((state, before) => {
+      if (state.on === before.on) return;
+      if (!state.on && this.queue.length > 0) void this.run();
+    });
+  }
+
   /** The track's compressed audio: fetched once, kept for the last few tracks. */
   audioBytes(videoId: string): Promise<ArrayBuffer> {
     return this.trackAudio(videoId).then((a) => a.bytes);
@@ -102,6 +122,10 @@ class Analyzer {
    * outrank AutoPlay candidates).
    */
   request(videoId: string, tags: TrackTags, urgent = false): void {
+    if (isAddonKey(videoId)) {
+      if (!this.status.has(videoId)) this.setStatus(videoId, 'skipped');
+      return;
+    }
     const known = this.status.get(videoId);
     if (known === 'done' || known === 'analyzing') return;
     // a failure (a refused download, a network blip) is tried again after a while, not given up on
@@ -153,11 +177,11 @@ class Analyzer {
   }
 
   private async run(): Promise<void> {
-    if (this.running) return;
+    if (this.running || this.held) return;
     this.running = true;
     // Let the cache lookups above answer before downloading anything.
     await new Promise((r) => setTimeout(r, 50));
-    while (this.queue.length > 0) {
+    while (this.queue.length > 0 && !this.held) {
       const { videoId, tags } = this.queue.shift()!;
       if (this.status.get(videoId) !== 'pending') continue;
       this.setStatus(videoId, 'analyzing');

@@ -1,6 +1,7 @@
+import { useKaraoke } from '@/playback/karaoke/store';
 import { useEffect, useReducer, useState } from 'react';
 import { useUpgrades } from '@/addons/upgrade';
-import { getCachedExclusiveCapabilities, useDesktopSettings } from '@/desktop';
+import { getCachedExclusiveCapabilities } from '@/desktop';
 import { useParty } from '@/party/listenTogether';
 import type { AutoDJSnapshot } from '@/playback/automix';
 import type { analyzer as Analyzer } from '@/playback/automix/analysis/analyzer';
@@ -17,8 +18,6 @@ export function NerdStats() {
   const nowPlaying = usePlayer((s) => s.nowPlaying);
   const automix = usePlayer((s) => s.automix);
   const exclusive = usePlayer((s) => s.exclusiveState);
-  const desktopSettings = useDesktopSettings();
-  const bitPerfectPref = Boolean(desktopSettings.data?.bitPerfectAudio);
   const upgrading = useUpgrades((s) => !!nowPlaying && s.upgrading.includes(nowPlaying.videoId));
   if (!show || !nowPlaying) return null;
   const stream = describeStream(nowPlaying);
@@ -40,7 +39,7 @@ export function NerdStats() {
       <span className="truncate text-secondary">
         {stream ?? 'Measuring the stream…'}
         {/* The phone's "Upgrading Quality": a second look is running on the addons. */}
-        {upgrading && (bitPerfectPref ? ' · Upgrading To Bit-Perfect…' : ' · Upgrading quality…')}
+        {upgrading && ' · Upgrading quality…'}
       </span>
       {exclusiveLine && <span className="truncate text-emerald-300/85">{exclusiveLine}</span>}
       {automix && <AutomixLine videoId={nowPlaying.videoId} />}
@@ -70,10 +69,12 @@ function AutomixLine({ videoId }: { videoId: string }) {
   const state = usePlayer((s) => s.automixState);
   const nextInQueue = usePlayer((s) => s.queue[s.index + 1]?.track.videoId ?? null);
   const inParty = useParty((s) => !!s.code);
+  const karaoke = useKaraoke((s) => s.on);
   const analyzer = useAnalyzer();
 
   let text: string;
   if (inParty) text = 'Automix: stopped in Listen Together';
+  else if (karaoke) text = 'Automix: paused while Karaoke is on';
   else if (state?.state === 'scheduled' && state.plan) text = describeBlend(state);
   else if (state?.loop) text = `Automix · loop mix ready · ${describeLoop(state)}`;
   else {
@@ -90,6 +91,7 @@ function AutomixLine({ videoId }: { videoId: string }) {
         return `analysed (${Math.round(g.bpm)} BPM${key}, ${grid}${video})`;
       }
       const status = analyzer.statusOf(id);
+      if (status === 'skipped') return 'addon track: not analysed, crossfades';
       return status === 'analyzing' ? 'analysing…' : status === 'error' ? 'failed' : 'waiting';
     };
     const next = state?.nextKey ?? nextInQueue;
