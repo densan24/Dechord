@@ -1,4 +1,4 @@
-﻿import { ChevronDown, Maximize, Minimize } from 'lucide-react';
+import { ChevronDown, Maximize, Minimize } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useLocation } from 'react-router';
 import {
@@ -35,6 +35,7 @@ import { Credits, PageLink, pageLink } from './Lcd';
 import { LyricPreview } from './LyricPreview';
 import { LyricsPanel, preloadLyricFont } from './LyricsPanel';
 import { MeshBackdrop } from './MeshBackdrop';
+import { MixingLabel } from './MixingLabel';
 import { albumPageFor } from './nowPlayingLinks';
 import { UpNext } from './UpNext';
 import { MixWindowHighlight, NerdStats } from './NerdStats';
@@ -119,7 +120,7 @@ function useWindowFullScreen(open: boolean): { maximized: boolean; fullscreen: b
 
 /** The seek line under the track's names: thicker on hover, with the times beneath its ends. */
 function Scrubber({ paused = false }: { paused?: boolean }) {
-  const { bar, elapsed, remaining, mixLabel, dragging, handlers } = useScrubber(paused);
+  const { bar, elapsed, remaining, dragging, handlers } = useScrubber(paused);
   const { sheenVisible } = useVersionSwitching();
   return (
     <div className="group/scrub" data-dragging={dragging || undefined}>
@@ -149,21 +150,7 @@ function Scrubber({ paused = false }: { paused?: boolean }) {
         <span className="pointer-events-none absolute inset-x-0 flex justify-center">
           <QualityBadge />
         </span>
-        <span
-          ref={mixLabel}
-          role="button"
-          tabIndex={-1}
-          onClick={(e) => {
-            if (!usePlayer.getState().mixing) return;
-            e.stopPropagation();
-            useUi.getState().setAutomixOverviewOpen(true);
-          }}
-          className="pointer-events-none absolute inset-x-0 text-center text-secondary opacity-0 data-active:pointer-events-auto data-active:cursor-pointer"
-          data-active={usePlayer((s) => s.mixing) || undefined}
-          aria-hidden="true"
-        >
-          Mixing
-        </span>
+        <MixingLabel className="absolute inset-x-0 text-center text-secondary" />
         <span ref={remaining} />
       </div>
     </div>

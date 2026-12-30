@@ -56,11 +56,10 @@ function MiniplayerHarness() {
 }
 
 function FullscreenHarness() {
-  const { bar, elapsed, remaining, mixLabel } = useScrubber(false);
+  const { bar, elapsed, remaining } = useScrubber(false);
   return (
     <div>
       <span ref={elapsed} data-testid="fs-elapsed" />
-      <span ref={mixLabel} data-testid="fs-mixlabel" />
       <span ref={remaining} data-testid="fs-remaining" />
       <div ref={bar} data-testid="fs-bar" />
     </div>
@@ -109,7 +108,7 @@ describe('useScrubber Automix timestamp visibility', () => {
     expect(remaining.style.opacity).toBe('');
   });
 
-  it('clears fullscreen timestamp and mixLabel inline opacity when effect restarts', async () => {
+  it('clears fullscreen timestamp inline opacity when effect restarts', async () => {
     await act(async () => {
       root.render(<FullscreenHarness />);
     });
