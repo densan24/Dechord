@@ -175,8 +175,13 @@ function Row({
           <Trash2 size={18} />
         </div>
       )}
-      <div className="relative size-10" style={shift}>
-        <Artwork src={track.thumbnail} displayWidth={40} radius="var(--radius-artwork-small)" />
+      <div className={`relative h-10 ${track.video ? 'w-[71px]' : 'w-10'}`} style={shift}>
+        <Artwork
+          src={track.thumbnail}
+          displayWidth={track.video ? 71 : 40}
+          aspect={track.video ? 16 / 9 : 1}
+          radius="var(--radius-artwork-small)"
+        />
         {/* The ✕ over the artwork's top-left, on hover; touch screens swipe instead. */}
         {!touch && (
           <button

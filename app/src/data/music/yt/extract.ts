@@ -54,6 +54,77 @@ function kindOf(key: string, node: Raw): MusicItem['kind'] | 'row' {
   return 'video';
 }
 
+// ---- Music video vs catalogue song -----------------------------------------
+//
+// YouTube states what each playable row is: its play button's watch endpoint
+// carries `musicVideoType` (ATV for the catalogue track, OMV/UGC for a video
+// upload). Where a response leaves it out, the art's shape decides. The mark
+// sits in more than one place, so the row's endpoints are searched, not trusted
+// to one path.
+
+const VIDEO_UPLOAD_TYPES = new Set(['MUSIC_VIDEO_TYPE_OMV', 'MUSIC_VIDEO_TYPE_UGC']);
+const CATALOGUE_TRACK_TYPE = 'MUSIC_VIDEO_TYPE_ATV';
+const MUSIC_VIDEO_TYPE_KEY = 'musicVideoType';
+
+/** The first string value stored under [key] anywhere in [root] (bounded walk). */
+function stringUnder(root: unknown, key: string, depth = 0): string | null {
+  if (depth > 12) return null;
+  if (Array.isArray(root)) {
+    for (const child of root) {
+      const found = stringUnder(child, key, depth + 1);
+      if (found) return found;
+    }
+    return null;
+  }
+  const record = asRecord(root);
+  if (!record) return null;
+  const value = record[key];
+  if (typeof value === 'string') return value;
+  for (const child of Object.values(record)) {
+    const found = stringUnder(child, key, depth + 1);
+    if (found) return found;
+  }
+  return null;
+}
+
+/** Every `musicVideoType` the row states: its play button, its own endpoint, its overlay. */
+function statedVideoTypes(node: Raw): string[] {
+  const types: string[] = [];
+  for (const part of [node.overlay, node.navigationEndpoint, node.onTap, node.thumbnailOverlay, node.flexColumns]) {
+    const type = stringUnder(part, MUSIC_VIDEO_TYPE_KEY);
+    if (type) types.push(type);
+  }
+  return [...new Set(types)];
+}
+
+/** The largest thumbnail is wider than tall (a video still) rather than square (cover art). */
+function isWideArtwork(thumbnail: unknown): boolean {
+  const sizes: { width: number; height: number }[] = [];
+  const visit = (node: unknown) => {
+    if (Array.isArray(node)) {
+      node.forEach(visit);
+      return;
+    }
+    const record = asRecord(node);
+    if (!record) return;
+    const width = Number(record.width);
+    const height = Number(record.height);
+    if (typeof record.url === 'string' && width > 0 && height > 0) sizes.push({ width, height });
+    for (const child of Object.values(record)) visit(child);
+  };
+  visit(thumbnail);
+  sizes.sort((a, b) => b.width - a.width);
+  const widest = sizes[0];
+  return !!widest && widest.width > widest.height * 1.2;
+}
+
+/** Whether a row is a music video upload: what it states, else the art's shape. */
+function isVideoRow(node: Raw, stated: readonly string[]): boolean {
+  if (stated.some((type) => VIDEO_UPLOAD_TYPES.has(type))) return true;
+  if (stated.includes(CATALOGUE_TRACK_TYPE)) return false;
+  return isWideArtwork(node.thumbnail);
+}
+
 /** Walks a response in document order, handing back each item node and its key. */
 function eachItem(root: unknown, visit: (node: Raw, key: string) => void) {
   const walk = (node: unknown) => {
@@ -278,6 +349,7 @@ export function trackOf(node: Raw, key: string): Track | null {
       thumbnail: bestThumbnail(node.contentImage),
       index: null,
       plays: null,
+      video: true,
     };
   }
   const byline = asRecord(node.longBylineText ?? node.shortBylineText ?? node.ownerText);
@@ -295,6 +367,7 @@ export function trackOf(node: Raw, key: string): Track | null {
     thumbnail: bestThumbnail(node.thumbnail),
     index,
     plays: text(node.shortViewCountText).trim() || null,
+    video: isVideoRow(node, statedVideoTypes(node)),
   };
 }
 

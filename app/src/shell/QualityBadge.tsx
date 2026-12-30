@@ -1,10 +1,9 @@
-import { Headphones } from 'lucide-react';
 import { useEffect, useId, useRef, useState, type CSSProperties } from 'react';
 import { useUpgrades } from '@/addons/upgrade';
-import { getCachedExclusiveCapabilities, useDesktopSettings, useExclusiveCapabilities } from '@/desktop';
+import { getCachedExclusiveCapabilities } from '@/desktop';
 import { usePlayer } from '@/state/player';
 import { useUi } from '@/state/ui';
-import { qualityOf } from './quality';
+import { qualityLabel, qualityOf } from './quality';
 
 /** The phone's lossless wave (ic_lossless.xml, traced from Apple Music's glyph), at its own 15×8 size. */
 const WAVE =
@@ -249,14 +248,6 @@ const shine: CSSProperties = {
   color: 'transparent',
 };
 
-const LABELS = {
-  upgrading: 'Upgrading quality',
-  dolby: 'Dolby Atmos',
-  'hi-res': 'Hi-Res Lossless',
-  lossless: 'Lossless',
-  high: 'High quality',
-} as const;
-
 /**
  * The quality badge: full label under the full-screen seek bar, or a compact
  * icon indicator inside the miniplayer (`compact`).
@@ -276,12 +267,8 @@ export function QualityBadge({
   const mixing = usePlayer((s) => (preserveDuringMix ? false : s.mixing));
   const exclusive = usePlayer((s) => s.exclusiveState);
   const bitPerfect = !mixing && Boolean(exclusive?.active);
-  const desktopSettings = useDesktopSettings();
-  const exclusiveCaps = useExclusiveCapabilities();
-  const bitPerfectPreferred = Boolean(desktopSettings.data?.bitPerfectAudio) && (exclusiveCaps.data?.supported ?? true);
   const upgrading = useUpgrades((s) => !!videoId && s.upgrading.includes(videoId));
   const quality = mixing ? null : qualityOf(stream, upgrading);
-  const upgradingToBitPerfect = !bitPerfect && quality === 'upgrading' && bitPerfectPreferred;
 
   const [animateBitPerfectEntry, setAnimateBitPerfectEntry] = useState(() => {
     if (!bitPerfect || !videoId) return false;
@@ -305,10 +292,13 @@ export function QualityBadge({
     }
   }, [bitPerfect, videoId]);
 
-  if (!quality && !bitPerfect) return null;
+  // Only the measured Lossless, Hi-Res Lossless and Dolby Atmos tiers get a badge (the phone's
+  // LosslessOrStats); Bit-Perfect is the output mode's own state, not a stream tier. An
+  // upgrade in flight is still announced: its wave draws itself while the addons are looked at.
+  const label = bitPerfect ? 'Bit-Perfect' : quality === 'upgrading' ? 'Upgrading quality' : qualityLabel(quality);
+  if (!label) return null;
   const confirmed = bitPerfect || quality === 'dolby' || quality === 'hi-res' || quality === 'lossless';
   const upgradingWave = !bitPerfect && quality === 'upgrading';
-  const label = bitPerfect ? 'Bit-Perfect' : upgradingToBitPerfect ? 'Upgrading To Bit-Perfect' : LABELS[quality!];
 
   const iconClass = compact
     ? confirmed || upgradingWave
@@ -319,17 +309,14 @@ export function QualityBadge({
       : 'text-white/45';
 
   const glyph =
-    bitPerfect || upgradingToBitPerfect ? (
+    bitPerfect ? (
       <BitPerfectMark
         className={iconClass}
-        animated={upgradingToBitPerfect}
-        animateOnEnter={bitPerfect && animateBitPerfectEntry}
+        animateOnEnter={animateBitPerfectEntry}
         trackKey={videoId}
       />
     ) : quality === 'dolby' ? (
       <DolbyMark className={`animate-enter motion-reduce:animate-none ${iconClass}`} />
-    ) : quality === 'high' ? (
-      <Headphones size={12} strokeWidth={2.4} className={`animate-enter motion-reduce:animate-none ${iconClass}`} aria-hidden="true" />
     ) : (
       <LosslessWave className={iconClass} animated={upgradingWave} trackKey={videoId} />
     );
@@ -368,7 +355,7 @@ export function QualityBadge({
       aria-haspopup="dialog"
     >
       {glyph}
-      <span key={bitPerfect ? 'bit-perfect' : upgradingToBitPerfect ? 'upgrading-bit-perfect' : quality} className="inline-block animate-morph motion-reduce:animate-none">
+      <span key={bitPerfect ? 'bit-perfect' : (quality ?? 'quality')} className="inline-block animate-morph motion-reduce:animate-none">
         {confirmed ? (
           <span className="animate-badge-shine" style={shine}>
             {label}

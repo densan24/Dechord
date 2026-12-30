@@ -121,6 +121,8 @@ function Row({ track, variant, position, fallbackArtwork, fallbackArtists, sourc
   const playing = usePlayer((s) => current && (s.status === 'playing' || s.status === 'buffering'));
   const togglePlay = usePlayer((s) => s.togglePlay);
   const unavailable = track.unavailable;
+  // Only the playlist row draws the thumbnail; the album row's first cell is a number.
+  const video = variant === 'playlist' && track.video === true;
   const onPlay = () => (unavailable ? undefined : current ? togglePlay() : onPlayRow());
   // A finger plays a row with one tap anywhere on it, as in the phone apps; a mouse still takes two clicks.
   const touched = useRef(false);
@@ -154,10 +156,15 @@ function Row({ track, variant, position, fallbackArtwork, fallbackArtists, sourc
             onNudge={reorder.nudge}
           />
         )}
-        <div className={`relative grid w-10 shrink-0 place-items-center ${variant === 'playlist' ? ' ms-[7px]' : ''}`}>
+        <div className={`relative grid shrink-0 place-items-center ${video ? 'w-[71px]' : 'w-10'}${variant === 'playlist' ? ' ms-[7px]' : ''}`}>
           {variant === 'playlist' ? (
             <>
-              <Artwork src={track.thumbnail ?? fallbackArtwork ?? null} displayWidth={40} radius="var(--radius-artwork-small)" />
+              <Artwork
+                src={track.thumbnail ?? fallbackArtwork ?? null}
+                displayWidth={video ? 71 : 40}
+                aspect={video ? 16 / 9 : 1}
+                radius="var(--radius-artwork-small)"
+              />
               {current && (
                 // Android's 3-bar now-playing badge centered over the artwork.
                 <PlayingIndicator
