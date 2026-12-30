@@ -398,3 +398,39 @@ describe('removing a song from a playlist on one device', () => {
     expect(mergeLibrary(local, other).playlists[0]!.tracks.map((t) => t.videoId)).toEqual(['c', 'a']);
   });
 });
+
+describe('likes, history and saved collections ride the same sync', () => {
+  beforeEach(() => {
+    localStorage.clear();
+  });
+
+  it('brings a like made on the other device into this library', () => {
+    const other = cloud({ likes: [track('liked-on-android')] });
+    expect(mergeLibrary({ ...empty() }, other).likes.map((t) => t.videoId)).toEqual(['liked-on-android']);
+  });
+
+  it('keeps a like and a saved playlist from both devices, newest metadata first', () => {
+    const local: LocalLibrarySnapshot = {
+      likes: [track('song', 'New Title')],
+      history: [],
+      playlists: [],
+      saved: ['OLAK5uy_saved-cloud'],
+      cards: [],
+      disliked: [],
+    };
+    const other = cloud({
+      likes: [track('song', 'Old Title'), track('android-like')],
+      saved: ['VLPL_saved-android'],
+    });
+    const merged = mergeLibrary(local, other);
+    expect(merged.likes.map((t) => t.videoId)).toEqual(['song', 'android-like']);
+    expect(merged.likes[0]!.title).toBe('New Title');
+    expect(merged.saved).toEqual(['OLAK5uy_saved-cloud', 'VLPL_saved-android']);
+  });
+
+  it('merges play history from both devices', () => {
+    const local: LocalLibrarySnapshot = { ...empty(), history: [track('played-on-windows')] };
+    const other = cloud({ history: [track('played-on-android')] });
+    expect(mergeLibrary(local, other).history.map((t) => t.videoId)).toEqual(['played-on-windows', 'played-on-android']);
+  });
+});
