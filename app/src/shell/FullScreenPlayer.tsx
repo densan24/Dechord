@@ -121,7 +121,7 @@ function useWindowFullScreen(open: boolean): { maximized: boolean; fullscreen: b
 
 /** The seek line under the track's names: thicker on hover, with the times beneath its ends. */
 function Scrubber({ paused = false }: { paused?: boolean }) {
-  const { bar, elapsed, remaining, dragging, handlers } = useScrubber(paused);
+  const { bar, elapsed, remaining, mixLabel, qualityLabel, dragging, handlers } = useScrubber(paused);
   const { sheenVisible } = useVersionSwitching();
   return (
     <div className="group/scrub" data-dragging={dragging || undefined}>
@@ -148,10 +148,13 @@ function Scrubber({ paused = false }: { paused?: boolean }) {
       <div className="relative mt-0.5 flex justify-between type-[500_11px/14px] tabular-nums text-tertiary">
         <span ref={elapsed} />
         {/* The phone's badge between the timestamps: Lossless, Hi-Res Lossless, High quality, Upgrading quality. */}
-        <span className="pointer-events-none absolute inset-x-0 flex justify-center">
-          <QualityBadge />
+        <span
+          ref={qualityLabel}
+          className="pointer-events-none absolute inset-x-0 flex justify-center will-change-[opacity,transform] [&[data-hidden]_button]:pointer-events-none"
+        >
+          <QualityBadge preserveDuringMix />
         </span>
-        <MixingLabel className="absolute inset-x-0 text-center text-secondary" />
+        <MixingLabel labelRef={mixLabel} className="absolute inset-x-0 flex justify-center text-secondary" />
         <span ref={remaining} />
       </div>
     </div>

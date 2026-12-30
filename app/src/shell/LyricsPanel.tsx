@@ -68,10 +68,24 @@ let sharedLyricSheet: CSSStyleSheet | null = null;
 /** Suppresses every residual line blur (including .scroll-exiting) while `no-blur` is active during transitions. */
 const NO_BLUR = ':host([no-blur]) .lyrics-line { filter: none !important; }';
 
+/**
+ * Devanagari and Gurmukhi upper/lower marks (rasso, dirga, reph, chandrabindu, ukar)
+ * extend past SF Pro Display / DM Sans's 1.17–1.2 line box, where `background-clip: text`
+ * on inline-block syllables clips them flat. Vertical padding with matching negative
+ * margin widens the paint area without altering layout, and 1.28 line-height keeps
+ * wrapped Indic lines from colliding (BitChord v1.12's GLYPH_BLEED).
+ */
+const GLYPH_BLEED =
+  '.lyrics-container { --am-lyrics-line-height: 1.28; }' +
+  '.background-vocal-container { line-height: 1.28; }' +
+  '.lyrics-syllable.no-chars, .progress-text { padding-block: 0.22em; margin-block: -0.22em; }';
+
 function getLyricSheet(): CSSStyleSheet {
   if (!sharedLyricSheet) {
     sharedLyricSheet = new CSSStyleSheet();
-    sharedLyricSheet.replaceSync(HIDE_FOOTER + HIDE_HEADER + FAR_LINES + LIGHT_THEME + FULL_SIZE + NO_BLUR);
+    sharedLyricSheet.replaceSync(
+      HIDE_FOOTER + HIDE_HEADER + FAR_LINES + DARK_CONTRAST + LIGHT_THEME + FULL_SIZE + GLYPH_BLEED + NO_BLUR,
+    );
   }
   return sharedLyricSheet;
 }
@@ -111,7 +125,20 @@ function useLyricFont(): boolean {
  */
 const FAR_LINES =
   ':host(:not([data-light])) .lyrics-line:not(.active):not(.pre-active):not(.lyrics-activest):not(.post-active-line):not(.next-active-line)' +
-  ':not(.prev-2):not(.prev-3):not(.next-2):not(.next-3):not(.lyrics-gap) { opacity: 0.46; }';
+  ':not(.prev-2):not(.prev-3):not(.next-2):not(.next-3):not(.lyrics-gap) { opacity: 0.58; }';
+
+/**
+ * Dark-mode contrast: am-lyrics derives its inactive colour from the highlight
+ * colour at 45% transparency and then fades the line again, which leaves
+ * ordinary lyrics around a quarter opaque. Raising the colour keeps the same
+ * hierarchy (active brightest, neighbours fading) while staying readable over
+ * the artwork mesh (BitChord v1.12's DARK_CONTRAST).
+ */
+const DARK_CONTRAST = `
+  :host(:not([data-light])) {
+    --lyplus-text-secondary: color-mix(in srgb, var(--lyplus-lyrics-palette), transparent 28%);
+  }
+`;
 
 /** Crisp light-mode palette (#222225 active, #B8B8BC / --lyrics-inactive inactive) for light panels. */
 const LIGHT_THEME = `
@@ -168,7 +195,7 @@ const LIGHT_THEME = `
  */
 const FULL_SIZE =
   ':host([data-full]) .lyrics-container { --lyplus-font-size-base: var(--dechord-lyric-size, 34px);' +
-  ' --am-lyrics-line-height: 1.2; --am-lyrics-line-spacing: calc(var(--dechord-lyric-size, 34px) * 0.7);' +
+  ' --am-lyrics-line-height: 1.28; --am-lyrics-line-spacing: calc(var(--dechord-lyric-size, 34px) * 0.7);' +
   ' --lyrics-scroll-padding-top: 30%; --am-lyrics-inline-padding: 0px; }';
 
 /**

@@ -261,10 +261,19 @@ const LABELS = {
  * The quality badge: full label under the full-screen seek bar, or a compact
  * icon indicator inside the miniplayer (`compact`).
  */
-export function QualityBadge({ className = '', compact = false }: { className?: string; compact?: boolean }) {
+export function QualityBadge({
+  className = '',
+  compact = false,
+  preserveDuringMix = false,
+}: {
+  className?: string;
+  compact?: boolean;
+  /** Keep the badge's own state through a blend: its wrapper fades it out instead. */
+  preserveDuringMix?: boolean;
+}) {
   const stream = usePlayer((s) => s.nowPlaying?.stream ?? null);
   const videoId = usePlayer((s) => s.nowPlaying?.videoId ?? null);
-  const mixing = usePlayer((s) => s.mixing);
+  const mixing = usePlayer((s) => (preserveDuringMix ? false : s.mixing));
   const exclusive = usePlayer((s) => s.exclusiveState);
   const bitPerfect = !mixing && Boolean(exclusive?.active);
   const desktopSettings = useDesktopSettings();

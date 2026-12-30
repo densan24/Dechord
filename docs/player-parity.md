@@ -88,6 +88,17 @@ Attribution: each result is labelled with its provider, and credited with links 
 | Notification and lock-screen controls in sync | BitChord media session | Exists (MediaSession; `PlaybackService`: play, pause, next, previous, seek). | Keep; report speed. | None. | Done: progress follows the speed; run on Android 14 and 16 emulators, not on a phone. |
 | ←/→ seek 10 s, S shuffle, R repeat, Q queue | Anora `README.md` "Keys" | Space, F, /, Ctrl+F, M, L, ↑/↓, Ctrl+←/→, Esc. | Add the four. | Ignored while typing or on a slider. | Done. |
 
+## Motion pass (BitChord v1.12 `mixSync`)
+
+| Reference feature | Source | Dechord before | Now |
+|---|---|---|---|
+| "Mixing" word, seek-bar blend pulse, and desktop pill glow on one clock | BitChord PC `shell/mixSync.ts` (shared `stepSharedMix`/`subscribeMixFrame`, `applyMixingCharsStyle`, `applyPlayerBarMixStyle`) | `mixRipple.ts` drew the word on its own loop; the pill had no blend glow | `shell/mixSync.ts`: one shared pulse (`stepMixPulse`/`stepSharedMix`, re-locks per blend, 1.5 s fallback for plain crossfades) consumed by `useScrubber`; `MixingLabel` is now a pure view styled by the clock; `PlayerBar` carries the `[data-mix-core]`/`[data-mix-wave]`/`[data-mix-rim]` aura; test `mixSync.test.ts` (11 cases) + `useScrubber.test.tsx` (staging/crossfade cases). Reduced motion honoured. |
+| Quality badge staged out before "Mixing" arrives, never both at once | BitChord PC `useScrubber.ts` `qualityFade`/`mixFade` staging, `QualityBadge preserveDuringMix`, miniplayer LCD quality wrapper | Badge vanished instantly when `mixing` flipped; LCD had no "Mixing" at all | Same staging curve (0..0.42 out, 0.45..1 in) on the shared frame; LCD title row shows badge **or** "Mixing" (`has-[button,[data-visible]]`); guarded by `useScrubber.test.tsx`. |
+| Plain crossfades show "Mixing" too, with a beat-less pulse | BitChord PC `state/player.ts` `isCrossfading()`, `useScrubber` `getMixBeat() ?? (isCrossfading() ? { phase: null } : null)` | Only Automix blends; a plain crossfade left the badge alone | `fade` now records `kind: 'crossfade' | 'version' | 'merge'`; `isCrossfading()` exported; `useScrubber` feeds `{ phase: null }` while a crossfade steps (`version`/`merge` swaps excluded). Guaranteed by `playerMix.test.ts` + `useScrubber.test.tsx`. |
+| Lyrics readability over the artwork mesh | BitChord PC `shell/LyricsPanel.tsx` `DARK_CONTRAST`, `GLYPH_BLEED`, far-line opacity 0.58, full-screen line-height 1.28 | A Dechord copy had dropped all three (far lines 0.46; am-lyrics' 45 %-transparent dark secondary left lyrics ~¼ opaque; Indic marks clipped) | Restored, pinned by `lyricsSheet.test.ts`. |
+
+Not run: no device or emulator here, so the motion is verified by unit tests and the production build only.
+
 ## Deliberately not adopted
 
 Anora's Wrapped, edit-song-info, YouTube tab, Rust extensions and Spotify import, and BitChord's lossless module sources, proxy settings and Discord login are not player features or need accounts/hosts Dechord does not use.

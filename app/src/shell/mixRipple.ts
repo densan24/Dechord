@@ -32,14 +32,17 @@ export function mixWave(phase: number): number {
 
 /**
  * One letter's lift and opacity at [phase]. [lag] shifts its cycle, so the
- * centre of the word peaks first and the ends follow it out.
+ * centre of the word peaks first and the ends follow it out. [amplitude]
+ * (0..1) scales the whole gesture: a blend swells in from still and settles
+ * back to it as it ends, rather than snapping to full lift.
  */
 export function mixCharStyle(
   phase: number,
   lag: number,
+  amplitude = 1,
 ): { transform: string; opacity: number } {
   const shifted = (((phase - lag) % 1) + 1) % 1;
-  const lift = mixWave(shifted);
+  const lift = mixWave(shifted) * Math.min(1, Math.max(0, amplitude));
   // Whole pixels: a 3 px lift that lands on 2.99 px reads as a blur.
   const offset = -MIX_LIFT_PX * lift;
   return {
