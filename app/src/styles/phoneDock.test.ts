@@ -12,3 +12,10 @@ it('counts the system’s own bar in the dock’s height, and pads every page by
   expect(read('../shell/AppShell.tsx')).toContain('max-sm:pb-[calc(var(--phone-dock-height)+28px)]');
   expect(read('../components/Toaster.tsx')).toContain('max-sm:bottom-[calc(var(--phone-dock-height)+12px)]');
 });
+
+/** The phone's compact player is BitChord v1.12's: a 56dp bar with a 40dp cover. */
+it('sizes the compact player at 56dp, with the dock height counting it', () => {
+  const css = read('./tokens.css');
+  expect(css).toMatch(/--mini-player-height:\s*56px/);
+  expect(read('../shell/MiniPlayer.tsx')).toContain('size-10');
+});
