@@ -2,6 +2,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { Track } from './types';
 import { isCloudSyncEnabled, isLocalOnlyId, mergeLibrary, postAccountChanges, setCloudSyncEnabled, type CloudLibrary, type LocalLibrarySnapshot } from './cloud';
+import { cloudSyncAccount, linkCloudAccount, noteCloudSignedOut } from './cloud';
 import { applyLibrarySnapshot, librarySnapshot } from './local';
 
 const track = (videoId: string, title = videoId): Track => ({
@@ -159,5 +160,134 @@ describe('Dechord account sync', () => {
     const merged = mergeLibrary(local, same).playlists[0]!;
     expect(merged.tracks.map((t) => t.videoId)).toEqual(['a', 'b']);
     expect(merged.title).toBe('Local');
+  });
+});
+
+describe('linking an account to this device', () => {
+  beforeEach(() => {
+    localStorage.clear();
+  });
+
+  it('remembers which account this device is linked to across a sign-out', () => {
+    expect(cloudSyncAccount()).toBeNull();
+    linkCloudAccount('uid-ada');
+    expect(cloudSyncAccount()).toBe('uid-ada');
+    noteCloudSignedOut();
+    // Signing out stops sync but keeps who this device belonged to, so a
+    // different account next time is recognised as different.
+    expect(cloudSyncAccount()).toBe('uid-ada');
+  });
+
+  it('re-bases the baseline when a different account signs in, so nothing old is uploaded to them', () => {
+    applyLibrarySnapshot({ ...empty(), likes: [track('made-for-ada')] });
+    setCloudSyncEnabled(true);
+    linkCloudAccount('uid-ada');
+    // Ada adds one thing; then a different person signs in on this device.
+    applyLibrarySnapshot({ ...empty(), likes: [track('ada-new'), track('made-for-ada')] });
+    linkCloudAccount('uid-grace');
+    // Grace starts from the library as it stands now: her first upload is empty.
+    const changes = postAccountChanges(librarySnapshot(), JSON.parse(localStorage.getItem('dechord:cloud:baseline')!));
+    expect(changes.likes).toEqual([]);
+    expect(cloudSyncAccount()).toBe('uid-grace');
+  });
+
+  it('re-bases for a different account even when it signs in after a sign-out', () => {
+    applyLibrarySnapshot({ ...empty(), likes: [track('made-for-ada')] });
+    setCloudSyncEnabled(true);
+    linkCloudAccount('uid-ada');
+    noteCloudSignedOut();
+    applyLibrarySnapshot({ ...empty(), likes: [track('ada-new'), track('made-for-ada')] });
+    linkCloudAccount('uid-grace');
+    const changes = postAccountChanges(librarySnapshot(), JSON.parse(localStorage.getItem('dechord:cloud:baseline')!));
+    expect(changes.likes).toEqual([]);
+  });
+
+  it('keeps the same account’s baseline across sign-out and sign-in', () => {
+    applyLibrarySnapshot({ ...empty(), likes: [track('before')] });
+    setCloudSyncEnabled(true);
+    linkCloudAccount('uid-ada');
+    applyLibrarySnapshot({ ...empty(), likes: [track('after-sign-out'), track('before')] });
+    noteCloudSignedOut();
+    // Signing back in to the same account does not re-base: what changed
+    // while signed out still merges with the cloud.
+    linkCloudAccount('uid-ada');
+    const changes = postAccountChanges(librarySnapshot(), JSON.parse(localStorage.getItem('dechord:cloud:baseline')!));
+    expect(changes.likes.map((t) => t.videoId)).toEqual(['after-sign-out']);
+    expect(localStorage.getItem('dechord:cloud:baseline')).not.toBeNull();
+  });
+
+  it('keeps the local library when sync is paused or the account signs out', () => {
+    applyLibrarySnapshot({ ...empty(), likes: [track('mine')], playlists: [{ id: 'pl', title: 'Trip', createdAt: 1, updatedAt: 1, tracks: [track('a')] }] });
+    setCloudSyncEnabled(true);
+    setCloudSyncEnabled(false);
+    expect(librarySnapshot().likes.map((t) => t.videoId)).toEqual(['mine']);
+    expect(librarySnapshot().playlists[0]!.tracks.map((t) => t.videoId)).toEqual(['a']);
+  });
+});
+
+describe('offline edits and reconnect', () => {
+  beforeEach(() => {
+    localStorage.clear();
+  });
+
+  it('keeps an offline reorder locally and merges it when the other device’s edit is older', () => {
+    setCloudSyncEnabled(true);
+    applyLibrarySnapshot({
+      ...empty(),
+      playlists: [{ id: 'pl', title: 'Trip', createdAt: 1, updatedAt: 500, tracks: [track('b'), track('a')] }],
+    });
+    // The cloud still has the order from before this device went offline.
+    const cloudCopy = cloud({
+      playlists: [{ id: 'pl', title: 'Trip', createdAt: 1, updatedAt: 100, tracks: [track('a'), track('b')] }],
+    });
+    const merged = mergeLibrary(librarySnapshot(), cloudCopy);
+    expect(merged.playlists[0]!.tracks.map((t) => t.videoId)).toEqual(['b', 'a']);
+  });
+
+  it('keeps both devices’ additions when they edited different playlists while offline', () => {
+    const local: LocalLibrarySnapshot = {
+      ...empty(),
+      playlists: [{ id: 'pl-a', title: 'Windows list', createdAt: 1, updatedAt: 200, tracks: [track('win-song')] }],
+    };
+    const cloudCopy = cloud({
+      playlists: [{ id: 'pl-b', title: 'Android list', createdAt: 2, updatedAt: 150, tracks: [track('phone-song')] }],
+    });
+    const merged = mergeLibrary(local, cloudCopy);
+    expect(merged.playlists.map((p) => p.id).sort()).toEqual(['pl-a', 'pl-b']);
+    expect(merged.playlists.find((p) => p.id === 'pl-a')!.tracks.map((t) => t.videoId)).toEqual(['win-song']);
+    expect(merged.playlists.find((p) => p.id === 'pl-b')!.tracks.map((t) => t.videoId)).toEqual(['phone-song']);
+  });
+
+  it('keeps a playlist added offline alongside the cloud’s copy of the other device', () => {
+    const local: LocalLibrarySnapshot = {
+      ...empty(),
+      playlists: [{ id: 'pl-offline', title: 'Made on the plane', createdAt: 9, updatedAt: 9, tracks: [track('offline-song')] }],
+    };
+    const merged = mergeLibrary(local, cloud({ playlists: [{ id: 'pl-cloud', title: 'At home', createdAt: 3, updatedAt: 3, tracks: [track('home-song')] }] }));
+    expect(merged.playlists.map((p) => p.id)).toEqual(['pl-offline', 'pl-cloud']);
+  });
+
+  it('drops a duplicate track when both devices added the same song', () => {
+    const local: LocalLibrarySnapshot = {
+      ...empty(),
+      playlists: [{ id: 'pl', title: 'Trip', createdAt: 1, updatedAt: 200, tracks: [track('same'), track('local-only')] }],
+    };
+    const cloudCopy = cloud({
+      playlists: [{ id: 'pl', title: 'Trip', createdAt: 1, updatedAt: 100, tracks: [track('same'), track('cloud-only')] }],
+    });
+    const merged = mergeLibrary(local, cloudCopy);
+    expect(merged.playlists[0]!.tracks.map((t) => t.videoId)).toEqual(['same', 'local-only', 'cloud-only']);
+  });
+
+  it('lets a deleted playlist stay deleted after the other device reconnects', () => {
+    localStorage.setItem(
+      'dechord:cloud:deleted',
+      JSON.stringify({ likes: [], history: [], playlists: ['pl-gone'], saved: [], cards: [], disliked: [] }),
+    );
+    const local: LocalLibrarySnapshot = { ...empty() };
+    const cloudCopy = cloud({
+      playlists: [{ id: 'pl-gone', title: 'Gone', createdAt: 1, updatedAt: 300, tracks: [track('x')] }],
+    });
+    expect(mergeLibrary(local, cloudCopy).playlists).toEqual([]);
   });
 });

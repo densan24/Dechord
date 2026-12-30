@@ -106,6 +106,49 @@ export function setCloudSyncEnabled(enabled: boolean): void {
 }
 
 /**
+ * The account this device last synced with, so switching accounts never
+ * carries one person's library into another's cloud document.
+ */
+const ACCOUNT_KEY = 'dechord:cloud:account';
+
+export function cloudSyncAccount(): string | null {
+  try {
+    return localStorage.getItem(ACCOUNT_KEY);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Starts or re-bases sync for [uid]. Sync stays on if it already was: the
+ * local library is kept, and edits made while it was off become the new
+ * baseline, so a different account only ever uploads what changed from here.
+ * Called when an account signs in or the signed-in account changes.
+ *
+ * The key is kept when the account signs out: it names the last account this
+ * device synced, so the next different account re-bases instead of receiving
+ * the previous person's changes.
+ */
+export function linkCloudAccount(uid: string): void {
+  const previous = cloudSyncAccount();
+  if (previous === uid) return;
+  try {
+    localStorage.setItem(ACCOUNT_KEY, uid);
+    // A different person's account starts from this device's library as it
+    // stands now: nothing that was here before linking is uploaded to them.
+    if (previous !== null) writeBaseline(librarySnapshot());
+  } catch {
+    // Storage unavailable: sync behaves as before for this session.
+  }
+  useCloudSync.setState({ lastSyncedAt: null });
+}
+
+/** Signing out stops the watcher; the record of the last account stays for the next link. */
+export function noteCloudSignedOut(): void {
+  useCloudSync.setState({ lastSyncedAt: null });
+}
+
+/**
  * Keeps only entries that were not already on this device before sync began.
  * Edits to an existing playlist or saved card after sync began are included as
  * changes; untouched pre-account entries stay local.

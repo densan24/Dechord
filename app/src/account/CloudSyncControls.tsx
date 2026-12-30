@@ -110,7 +110,9 @@ export function CloudSyncControls() {
         </div>
       </div>
       <p className={settingsUi.footer}>
-        Likes, dislikes, playlists, saved lists and history made after you turn sync on appear on your Windows and Android devices.
+        {syncOn
+          ? 'Likes, dislikes, playlists (including their song order), saved lists and history made after you turned sync on appear on your Windows and Android devices.'
+          : 'Turn sync on to carry likes, dislikes, playlists (including their song order), saved lists and history between your Windows and Android devices.'}
         Your older library, downloaded songs, local files and caches stay on the device where they were made.
       </p>
     </section>
