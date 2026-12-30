@@ -1,5 +1,5 @@
 import { ArrowDownUp, MoreHorizontal } from 'lucide-react';
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useParams } from 'react-router';
 import { Menu, MenuItem } from '@/components/Menu';
 import { DetailHeader, detailButton } from '@/components/music/DetailHeader';
@@ -8,7 +8,7 @@ import { playList, shuffleList } from '@/components/music/play';
 import { EmptyState, LoadError, LoadMoreError, NeedsExtension } from '@/components/music/States';
 import { TrackList } from '@/components/music/TrackList';
 import { localPlaylistId } from '@/data/music/api';
-import { useMoveTrackInPlaylist, usePlaylist, useYouTubeReady } from '@/data/music/queries';
+import { drainPlaylist, useMoveTrackInPlaylist, usePlaylist, useYouTubeReady } from '@/data/music/queries';
 import { nudgeIndex } from '@/data/music/reorder';
 import { useArtworkColor } from '@/lib/artworkColor';
 import { usePageTint } from '@/lib/usePageTint';
@@ -78,6 +78,17 @@ export default function PlaylistPage() {
 
   const own = localPlaylistId(id);
   const tracks = playlist.data?.pages.flatMap((page) => page.tracks) ?? [];
+
+  // A long playlist's remaining pages load in the background while it is open,
+  // so Play and Shuffle know the whole list without scrolling to the bottom.
+  useEffect(() => {
+    if (!id || !playlist.data?.pages.length || !hasNextPage || isFetchNextPageError) return;
+    let active = true;
+    void drainPlaylist(id, { shouldContinue: () => active });
+    return () => {
+      active = false;
+    };
+  }, [id, playlist.data?.pages.length, hasNextPage, isFetchNextPageError]);
 
   const moveRow = useCallback(
     (from: number, to: number) => {

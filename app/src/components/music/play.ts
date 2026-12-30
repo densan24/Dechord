@@ -1,6 +1,46 @@
+import { drainPlaylist, playlistCachedTracks } from '@/data/music/queries';
 import type { ArtistRef, MusicItem, Track } from '@/data/music/types';
 import type { QueueSource } from '@/playback/queue/timeline';
 import { usePlayer } from '@/state/player';
+
+let playlistFillToken = 0;
+
+function isQueuePlayingSource(source: QueueSource): boolean {
+  const { queue, index } = usePlayer.getState();
+  if (index < 0) return false;
+  return queue.slice(index).some((e) => e.tier === 'context' && e.source?.type === source.type && e.source?.id === source.id);
+}
+
+/**
+ * A long playlist loads a page at a time, so playing it queues only what has
+ * been fetched. This drains the rest into the queue as it arrives, so the
+ * playlist doesn't run out and turn into radio halfway through.
+ *
+ * Skipped while the list on screen is a search-filtered subset (the added
+ * tracks would be ones the user filtered out), or a sorted view once the
+ * pages stop arriving in the playlist's own order. Shuffle reorders anyway,
+ * so it is exempt.
+ */
+function keepPlaylistQueueFilled(context: ListContext, tracks: Track[], ordered: boolean): void {
+  const { source } = context;
+  if (source.type !== 'playlist' || !source.id) return;
+  const cached = playlistCachedTracks(source.id);
+  if (!cached.length || tracks.length < cached.length) return;
+  if (ordered && cached.some((t, i) => tracks[i]?.videoId !== t.videoId)) return;
+
+  const playlistId = source.id;
+  const token = ++playlistFillToken;
+  let fedCount = cached.length;
+  void drainPlaylist(playlistId, {
+    shouldContinue: () => token === playlistFillToken && isQueuePlayingSource(source),
+    onUpdate: (allTracks) => {
+      if (token !== playlistFillToken || allTracks.length <= fedCount) return;
+      const fresh = allTracks.slice(fedCount);
+      fedCount = allTracks.length;
+      usePlayer.getState().appendContextTracks(prepareTracks(fresh, context), source);
+    },
+  });
+}
 
 /** A shelf or search item as a queue track. */
 export function toTrack(item: Track | MusicItem, fallbackArtwork?: string | null): Track {
@@ -56,12 +96,23 @@ export function prepareTracks(
 /** An album, playlist or list of songs, from [startIndex]: the list becomes the queue's context. */
 export function playList(tracks: Track[], startIndex: number, context: ListContext) {
   usePlayer.getState().playTracks(prepareTracks(tracks, context), startIndex, context.source);
+  keepPlaylistQueueFilled(context, tracks, true);
 }
 
-/** The header's Shuffle: shuffle on, and the list from a random track. */
+/**
+ * The header's Shuffle: shuffle on, and the list from a random track — never
+ * the one already playing, so pressing Shuffle while it plays moves on.
+ */
 export function shuffleList(tracks: Track[], context: ListContext) {
   if (!tracks.length) return;
   const player = usePlayer.getState();
   if (!player.shuffle) player.toggleShuffle();
-  player.playTracks(prepareTracks(tracks, context), Math.floor(Math.random() * tracks.length), context.source);
+  const playingId = player.nowPlaying?.videoId ?? null;
+  const otherIndices =
+    tracks.length > 1 && playingId
+      ? tracks.map((t, i) => (t.videoId !== playingId ? i : -1)).filter((i) => i >= 0)
+      : [];
+  const startIndex = otherIndices.length ? otherIndices[Math.floor(Math.random() * otherIndices.length)]! : Math.floor(Math.random() * tracks.length);
+  player.playTracks(prepareTracks(tracks, context), startIndex, context.source);
+  keepPlaylistQueueFilled(context, tracks, false);
 }

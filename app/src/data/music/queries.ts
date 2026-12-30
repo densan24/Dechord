@@ -147,6 +147,89 @@ export function useHome() {
   const { ready } = useYouTubeReady();
   return useInfiniteQuery({ ...homeQuery(), enabled: ready });
 }
+/** The tracks of playlist [id] already in the cache, every page loaded so far. */
+export function playlistCachedTracks(id: string): Track[] {
+  const data = queryClient.getQueryData<InfiniteData<PlaylistChunk, PlaylistPageParam>>(playlistQuery(id).queryKey);
+  return data ? data.pages.flatMap((page) => page.tracks) : [];
+}
+
+const playlistDrains = new Map<string, Promise<void>>();
+const playlistKeepAlives = new Map<string, Set<() => boolean>>();
+const playlistUpdateListeners = new Map<string, Set<(tracks: Track[]) => void>>();
+
+/**
+ * Drains the remaining continuation pages of playlist [id] into React Query's
+ * cache while at least one caller's [shouldContinue] stays true.
+ *
+ * The query only fetches a page at a time as the list scrolls; a long
+ * playlist therefore queued only its first page. Playing or shuffling one
+ * calls this so the rest joins the queue as it arrives. Callers coalesce onto
+ * one loop and hear about each new page through [onUpdate].
+ */
+export async function drainPlaylist(
+  id: string,
+  { shouldContinue, onUpdate }: { shouldContinue?: () => boolean; onUpdate?: (tracks: Track[]) => void } = {},
+): Promise<void> {
+  if (!id) return;
+  const keep = shouldContinue ?? (() => true);
+  let keepers = playlistKeepAlives.get(id);
+  if (!keepers) {
+    keepers = new Set();
+    playlistKeepAlives.set(id, keepers);
+  }
+  keepers.add(keep);
+
+  let listeners = playlistUpdateListeners.get(id);
+  if (!listeners) {
+    listeners = new Set();
+    playlistUpdateListeners.set(id, listeners);
+  }
+  if (onUpdate) listeners.add(onUpdate);
+
+  let run = playlistDrains.get(id);
+  if (!run) {
+    run = (async () => {
+      const key = playlistQuery(id).queryKey;
+      try {
+        while (keepers.size > 0 && [...keepers].some((fn) => fn())) {
+          const data = queryClient.getQueryData<InfiniteData<PlaylistChunk, PlaylistPageParam>>(key);
+          const last = data?.pages.at(-1);
+          if (!last?.next) break;
+          const nextPage = await last.next();
+          if (![...keepers].some((fn) => fn())) break;
+          // Another page may have landed while this one loaded; only append after the one we read.
+          queryClient.setQueryData<InfiniteData<PlaylistChunk, PlaylistPageParam>>(key, (old) => {
+            if (!old) return old;
+            if (old.pages.at(-1)?.next !== last.next) return old;
+            return {
+              pages: [...old.pages, { header: null, tracks: nextPage.data, next: nextPage.next }],
+              pageParams: [...old.pageParams, last.next],
+            };
+          });
+          const latest = playlistCachedTracks(id);
+          for (const listener of [...(playlistUpdateListeners.get(id) ?? [])]) listener(latest);
+        }
+      } catch {
+        // A blip mid-drain isn't an error to show: scrolling further or playing again retries.
+      } finally {
+        playlistDrains.delete(id);
+      }
+    })();
+    playlistDrains.set(id, run);
+  }
+
+  try {
+    await run;
+  } finally {
+    keepers.delete(keep);
+    if (keepers.size === 0) playlistKeepAlives.delete(id);
+    if (onUpdate) {
+      listeners.delete(onUpdate);
+      if (listeners.size === 0) playlistUpdateListeners.delete(id);
+    }
+  }
+}
+
 export function usePlaylist(id: string) {
   const { ready } = useYouTubeReady();
   // A playlist on this device needs nothing from YouTube to open.

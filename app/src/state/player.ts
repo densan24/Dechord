@@ -14,6 +14,7 @@ import {
   buildOneOffQueue,
   playedUserQueueIndices,
   sectionedOrder,
+  shuffled,
   shuffledStartingOrder,
   shuffledUpcomingOrder,
   upcomingUserQueueIndices,
@@ -129,6 +130,12 @@ interface PlayerState extends Settings {
 
   /** Plays [tracks] as the context (an album, a playlist), from [startIndex]. */
   playTracks: (tracks: Track[], startIndex: number, source: QueueSource) => void;
+  /**
+   * Adds later pages of the list the queue is playing from (a long playlist
+   * that fetched its continuations after Play) as context rows, after the
+   * user's own queued rows and in place of premature AutoPlay radio.
+   */
+  appendContextTracks: (tracks: Track[], source: QueueSource) => void;
   /** Plays one song on its own (search, home); AutoPlay carries on after it. */
   playTrack: (track: Track, source: QueueSource) => void;
   /**
@@ -977,6 +984,42 @@ export const usePlayer = create<PlayerState>()((set, get) => ({
       void startAt(built.startIndex);
     }
     intent();
+  },
+
+  appendContextTracks(tracks, source) {
+    if (!tracks.length || remote()) return;
+    const { queue, index, shuffle } = get();
+    if (index < 0) return;
+    const matchesSource = (e: QueueEntry | undefined) =>
+      e?.tier === 'context' && e.source?.type === source.type && e.source?.id === source.id;
+    const stillInContext = matchesSource(queue[index]) || queue.slice(index + 1).some(matchesSource);
+    if (!stillInContext) return;
+
+    const added = tracks.map((t) => asEntry(t, 'context', source));
+    if (canonical) {
+      let nextPos = 0;
+      for (const pos of canonical.values()) if (pos >= nextPos) nextPos = pos + 1;
+      for (const entry of added) canonical.set(entry.entryId, nextPos++);
+    }
+
+    const head = queue.slice(0, index + 1);
+    const upcoming = queue.slice(index + 1);
+    const upcomingUser = upcoming.filter((e) => e.tier === 'user');
+    const upcomingContext = upcoming.filter((e) => e.tier === 'context');
+    // In shuffle the added pages shuffle in with the rest of the context; in order they land after it.
+    const nextContext = shuffle ? shuffled([...upcomingContext, ...added]) : [...upcomingContext, ...added];
+    const nextQueue = [...head, ...upcomingUser, ...nextContext];
+    const oldNextId = queue[index + 1]?.entryId ?? null;
+    const newNextId = nextQueue[index + 1]?.entryId ?? null;
+
+    // Reset the seed so AutoPlay only fills once the extended playlist context actually winds down.
+    autoplaySeed = null;
+    set({ queue: nextQueue });
+    if (oldNextId !== newNextId) {
+      cancelNextPrefetch();
+      convertNextMusicOnly();
+      scheduleNextPrefetch();
+    }
   },
 
   playTrack(track, source) {
