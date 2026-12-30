@@ -229,6 +229,11 @@ function noteDeletions(before: LocalLibrarySnapshot, after: LocalLibrarySnapshot
   }
 }
 
+/** The part of a library that is safe to send to the account: no device-only entries. */
+export function syncedOnly(snapshot: LocalLibrarySnapshot): LocalLibrarySnapshot {
+  return filterLocal(snapshot);
+}
+
 function filterLocal(snapshot: LocalLibrarySnapshot): LocalLibrarySnapshot {
   const track = (t: Track) => !isLocalOnlyId(t.videoId);
   const playlist = (p: LocalPlaylist) => ({ ...p, tracks: p.tracks.filter(track) });
@@ -242,29 +247,42 @@ function filterLocal(snapshot: LocalLibrarySnapshot): LocalLibrarySnapshot {
   };
 }
 
-function mergeTracks(a: Track[], b: Track[], deleted: string[]): Track[] {
+/**
+ * Tracks from this device and the account, each id once. This device's own
+ * downloaded and local-file tracks stay: they exist nowhere else, so dropping
+ * them in a merge would delete them from the library. The account's copy never
+ * contributes device-only ids.
+ */
+function mergeTracks(local: Track[], remote: Track[], deleted: string[]): Track[] {
   const gone = new Set(deleted);
   const byId = new Map<string, Track>();
   // Earlier entries are newer: a device's own recent metadata wins a title change.
-  for (const track of [...a, ...b]) {
-    if (gone.has(track.videoId) || isLocalOnlyId(track.videoId)) continue;
+  for (const track of [...local, ...remote.filter((t) => !isLocalOnlyId(t.videoId))]) {
+    if (gone.has(track.videoId)) continue;
     if (!byId.has(track.videoId)) byId.set(track.videoId, track);
   }
-  return [...byId.values()].slice(0, 200);
+  return [...byId.values()];
 }
 
+/** Ids from both sides, keeping device-only ids this device holds; the account cannot add them. */
 function mergeIds(a: string[], b: string[], deleted: string[]): string[] {
   const gone = new Set(deleted);
-  return [...new Set([...a, ...b])].filter((id) => !gone.has(id) && !isLocalOnlyId(id));
+  return [...new Set([...a, ...b.filter((id) => !isLocalOnlyId(id))])].filter((id) => !gone.has(id));
 }
 
 /** Drops device-only tracks and makes sure a stored copy carries a timestamp. */
 function cloudPlaylist(entry: LocalPlaylist): LocalPlaylist {
+  // Firestore refuses an `undefined` field value, so an empty map is left off.
+  const removed = entry.removed
+    ? Object.fromEntries(Object.entries(entry.removed).filter(([videoId]) => !isLocalOnlyId(videoId)))
+    : null;
+  const { removed: _dropped, ...rest } = entry;
   return {
-    ...entry,
+    ...rest,
     createdAt: typeof entry.createdAt === 'number' ? entry.createdAt : 0,
     updatedAt: typeof entry.updatedAt === 'number' ? entry.updatedAt : (entry.createdAt || 0),
     tracks: entry.tracks.filter((track) => !isLocalOnlyId(track.videoId)),
+    ...(removed && Object.keys(removed).length ? { removed } : {}),
   };
 }
 
@@ -273,18 +291,51 @@ function cloudPlaylist(entry: LocalPlaylist): LocalPlaylist {
  * sets the title and the track order; the other device's tracks are kept, so
  * an add on one phone is not lost because the other was reordered. A tie keeps
  * this device's order, which is the one its listener is looking at.
+ *
+ * A song removed from the playlist on either device stays removed: the
+ * playlist's `removed` map (video id → when removed) is compared with the
+ * song's addition into the winning copy's order.
  */
-function mergePlaylistPair(local: LocalPlaylist, cloud: LocalPlaylist, trackDeleted: string[]): LocalPlaylist {
+function mergePlaylistPair(local: LocalPlaylist, cloud: LocalPlaylist): LocalPlaylist {
   const newer = cloud.updatedAt > local.updatedAt ? cloud : local;
   const other = newer === cloud ? local : cloud;
+  const removedAt = mergeRemoved(newer.removed, other.removed);
+  // A removal made with the newer edit is honored: the song was taken out of
+  // this playlist on purpose and the copy that still lists it is just older.
+  // A removal from an older copy yields to a newer edit elsewhere, because
+  // that edit may have added the song back. Erring this way resurrects a row
+  // rather than losing one.
+  const gone = Object.entries(newer.removed ?? {})
+    .filter(([videoId, at]) => !newer.tracks.some((track) => track.videoId === videoId) && at >= other.updatedAt)
+    .map(([videoId]) => videoId);
+  const tracks = mergeTracks(newer.tracks, other.tracks, gone);
+  // Forget removals for songs that are back in the playlist.
+  const present = new Set(tracks.map((track) => track.videoId));
+  const removed: Record<string, number> = {};
+  for (const [videoId, at] of Object.entries(removedAt)) {
+    if (!present.has(videoId)) removed[videoId] = at;
+  }
   return {
     ...newer,
     title: newer.title || other.title,
-    tracks: mergeTracks(newer.tracks, other.tracks, trackDeleted),
+    tracks,
+    removed,
   };
 }
 
-function mergePlaylists(a: LocalPlaylist[], b: LocalPlaylist[], deleted: string[], trackDeleted: string[]): LocalPlaylist[] {
+/** Removals from both copies, the later time for a song removed on both. */
+function mergeRemoved(a: Record<string, number> | undefined, b: Record<string, number> | undefined): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const source of [a, b]) {
+    for (const [videoId, at] of Object.entries(source ?? {})) {
+      if (isLocalOnlyId(videoId)) continue;
+      if (!(videoId in out) || at > out[videoId]!) out[videoId] = at;
+    }
+  }
+  return out;
+}
+
+function mergePlaylists(a: LocalPlaylist[], b: LocalPlaylist[], deleted: string[]): LocalPlaylist[] {
   const gone = new Set(deleted);
   const byId = new Map<string, LocalPlaylist>();
   for (const entry of [...a, ...b]) {
@@ -294,7 +345,7 @@ function mergePlaylists(a: LocalPlaylist[], b: LocalPlaylist[], deleted: string[
     if (!previous) {
       byId.set(entry.id, clean);
     } else {
-      byId.set(entry.id, mergePlaylistPair(previous, clean, trackDeleted));
+      byId.set(entry.id, mergePlaylistPair(previous, clean));
     }
   }
   return [...byId.values()];
@@ -310,11 +361,15 @@ function mergeCards(a: MusicItem[], b: MusicItem[], deleted: string[]): MusicIte
   return [...byId.values()];
 }
 
-/** Merges local and cloud libraries without losing either device's post-sign-in changes. */
+/**
+ * Merges local and cloud libraries without losing either device's post-sign-in
+ * changes. Returns the library this device should hold: its own downloaded and
+ * local-file entries are kept as they are, and only synced entries merge.
+ */
 export function mergeLibrary(local: LocalLibrarySnapshot, cloud: CloudLibrary | null): LocalLibrarySnapshot {
   const deleted = mergeDeleted(cloud?.deleted, readTombstones());
-  const left = filterLocal(local);
-  const right: LocalLibrarySnapshot = cloud
+  const own = filterLocal(local);
+  const remote: LocalLibrarySnapshot = cloud
     ? filterLocal({
         likes: cloud.likes ?? [],
         history: cloud.history ?? [],
@@ -324,16 +379,48 @@ export function mergeLibrary(local: LocalLibrarySnapshot, cloud: CloudLibrary | 
         disliked: cloud.disliked ?? [],
       })
     : { likes: [], history: [], playlists: [], saved: [], cards: [], disliked: [] };
-  const likes = mergeTracks(left.likes, right.likes, deleted.likes);
-  const disliked = mergeIds(left.disliked, right.disliked, deleted.disliked);
-  return {
+  const likes = mergeTracks(own.likes, remote.likes, deleted.likes);
+  const disliked = mergeIds(own.disliked, remote.disliked, deleted.disliked);
+  const merged: LocalLibrarySnapshot = {
     // A dislike beats a like from the other device.
     likes: likes.filter((track) => !disliked.includes(track.videoId)),
-    history: mergeTracks(left.history, right.history, deleted.history),
-    playlists: mergePlaylists(left.playlists, right.playlists, deleted.playlists, deleted.likes),
-    saved: mergeIds(left.saved, right.saved, deleted.saved),
-    cards: mergeCards(left.cards, right.cards, deleted.cards),
+    history: mergeTracks(own.history, remote.history, deleted.history),
+    playlists: mergePlaylists(own.playlists, remote.playlists, deleted.playlists),
+    saved: mergeIds(own.saved, remote.saved, deleted.saved),
+    cards: mergeCards(own.cards, remote.cards, deleted.cards),
     disliked,
+  };
+  return withOwnDeviceOnly(local, merged);
+}
+
+/**
+ * Puts back the entries that only exist on this device: downloaded and
+ * local-file likes, plays, playlist rows and playlists. They are never synced,
+ * so a merge has no opinion about them and must not lose them.
+ */
+function withOwnDeviceOnly(local: LocalLibrarySnapshot, merged: LocalLibrarySnapshot): LocalLibrarySnapshot {
+  const ownTrack = (t: Track) => isLocalOnlyId(t.videoId);
+  const ownRows = new Map<string, Track[]>();
+  for (const playlist of local.playlists) {
+    const rows = playlist.tracks.filter(ownTrack);
+    if (rows.length) ownRows.set(playlist.id, rows);
+  }
+  const playlists = [
+    ...merged.playlists.map((playlist) => {
+      const own = ownRows.get(playlist.id);
+      if (!own?.length) return playlist;
+      const have = new Set(playlist.tracks.map((t) => t.videoId));
+      return { ...playlist, tracks: [...playlist.tracks, ...own.filter((t) => !have.has(t.videoId))] };
+    }),
+    ...local.playlists.filter((playlist) => isLocalOnlyId(playlist.id)).map((playlist) => ({ ...playlist, tracks: [...playlist.tracks] })),
+  ];
+  return {
+    likes: [...merged.likes, ...local.likes.filter(ownTrack)],
+    history: [...merged.history, ...local.history.filter(ownTrack)],
+    playlists,
+    saved: [...merged.saved, ...local.saved.filter(isLocalOnlyId)],
+    cards: [...merged.cards, ...local.cards.filter((card) => isLocalOnlyId(card.id))],
+    disliked: [...merged.disliked, ...local.disliked.filter(isLocalOnlyId)],
   };
 }
 

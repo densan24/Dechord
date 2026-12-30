@@ -37,6 +37,12 @@ export interface LocalPlaylist {
    * when it is the newer one.
    */
   updatedAt: number;
+  /**
+   * Songs taken out of this playlist on this device, by video id, with when.
+   * Playlists merge by union, so without this a removal on one device would be
+   * undone by the other device's copy. Adding a song again clears its entry.
+   */
+  removed?: Record<string, number>;
 }
 
 interface LocalState {
@@ -69,6 +75,7 @@ function playlistOf(entry: Partial<LocalPlaylist> | null | undefined): LocalPlay
     // A library from before the field existed is treated as last touched when
     // it was made, so a device that has since edited it still wins the merge.
     updatedAt: typeof entry.updatedAt === 'number' ? entry.updatedAt : createdAt,
+    ...(entry.removed && typeof entry.removed === 'object' ? { removed: { ...entry.removed } } : {}),
   };
 }
 
@@ -236,7 +243,10 @@ export function addToPlaylist(id: string, tracks: Track[]) {
       added.push(track);
     }
     if (!added.length) return entry;
-    return { ...entry, tracks: [...entry.tracks, ...added], updatedAt: now };
+    // Adding a song again takes it off this playlist's removal list.
+    const removed = { ...(entry.removed ?? {}) };
+    for (const track of added) delete removed[track.videoId];
+    return { ...entry, tracks: [...entry.tracks, ...added], updatedAt: now, removed };
   });
   save();
 }
@@ -244,9 +254,17 @@ export function addToPlaylist(id: string, tracks: Track[]) {
 export function removeTrackFromPlaylist(id: string, videoId: string) {
   const current = load();
   const now = Date.now();
-  current.playlists = current.playlists.map((entry) =>
-    entry.id === id ? { ...entry, tracks: entry.tracks.filter((track) => track.videoId !== videoId), updatedAt: now } : entry,
-  );
+  current.playlists = current.playlists.map((entry) => {
+    if (entry.id !== id) return entry;
+    if (!entry.tracks.some((track) => track.videoId === videoId)) return entry;
+    return {
+      ...entry,
+      tracks: entry.tracks.filter((track) => track.videoId !== videoId),
+      updatedAt: now,
+      // Recorded so the other device's copy doesn't put the song back on merge.
+      removed: { ...(entry.removed ?? {}), [videoId]: now },
+    };
+  });
   save();
 }
 

@@ -2,7 +2,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { Track } from './types';
 import { isCloudSyncEnabled, isLocalOnlyId, mergeLibrary, postAccountChanges, setCloudSyncEnabled, type CloudLibrary, type LocalLibrarySnapshot } from './cloud';
-import { cloudSyncAccount, linkCloudAccount, noteCloudSignedOut } from './cloud';
+import { cloudSyncAccount, linkCloudAccount, noteCloudSignedOut, syncedOnly } from './cloud';
 import { applyLibrarySnapshot, librarySnapshot } from './local';
 
 const track = (videoId: string, title = videoId): Track => ({
@@ -47,7 +47,7 @@ describe('Dechord account sync', () => {
     expect(isLocalOnlyId('dQw4w9WgXcQ')).toBe(false);
   });
 
-  it('merges both devices while never uploading device-only ids', () => {
+  it('merges both devices, keeps this device’s own tracks, and never sends device-only ids', () => {
     const local: LocalLibrarySnapshot = {
       ...empty(),
       likes: [track('local-win'), track('disk:Local Song.flac')],
@@ -59,10 +59,16 @@ describe('Dechord account sync', () => {
       playlists: [{ id: 'pl-cloud', title: 'Android', createdAt: 2, updatedAt: 20, tracks: [track('p2')] }],
     });
     const merged = mergeLibrary(local, otherDevice);
-    expect(merged.likes.map((t) => t.videoId)).toEqual(['local-win', 'cloud-win']);
+    // The device keeps its own downloaded/local rows; the other device's device-only ids stay out.
+    expect(merged.likes.map((t) => t.videoId)).toEqual(['local-win', 'cloud-win', 'disk:Local Song.flac']);
     expect(merged.history.map((t) => t.videoId)).toEqual(['cloud-play']);
     expect(merged.playlists.map((p) => p.id)).toEqual(['pl-local', 'pl-cloud']);
-    expect(merged.playlists[0]!.tracks.map((t) => t.videoId)).toEqual(['p1']);
+    expect(merged.playlists[0]!.tracks.map((t) => t.videoId)).toEqual(['p1', 'disk:Local.flac']);
+    // What would be uploaded holds none of the device-only ids.
+    const upload = syncedOnly(merged);
+    expect(upload.likes.map((t) => t.videoId)).toEqual(['local-win', 'cloud-win']);
+    expect(upload.playlists[0]!.tracks.map((t) => t.videoId)).toEqual(['p1']);
+    expect(upload.playlists.flatMap((p) => p.tracks.map((t) => t.videoId))).not.toContain('src:addon::x');
   });
 
   it('keeps deletions deleted across devices', () => {
@@ -289,5 +295,106 @@ describe('offline edits and reconnect', () => {
       playlists: [{ id: 'pl-gone', title: 'Gone', createdAt: 1, updatedAt: 300, tracks: [track('x')] }],
     });
     expect(mergeLibrary(local, cloudCopy).playlists).toEqual([]);
+  });
+});
+
+describe('keeping this device’s own library through a merge', () => {
+  beforeEach(() => {
+    localStorage.clear();
+  });
+
+  it('does not strip downloaded or local-file music from this device when merging', () => {
+    const local: LocalLibrarySnapshot = {
+      ...empty(),
+      likes: [track('yt-song'), track('disk:My Download.flac')],
+      history: [track('src:addon::local-song')],
+      playlists: [
+        {
+          id: 'dechord-pl',
+          title: 'Mine',
+          createdAt: 1,
+          updatedAt: 2,
+          tracks: [track('yt-song'), track('disk:My Download.flac')],
+        },
+      ],
+    };
+    const merged = mergeLibrary(local, cloud());
+    // The device's own tracks are still here after the merge.
+    expect(merged.likes.map((t) => t.videoId)).toEqual(['yt-song', 'disk:My Download.flac']);
+    expect(merged.history.map((t) => t.videoId)).toEqual(['src:addon::local-song']);
+    expect(merged.playlists[0]!.tracks.map((t) => t.videoId)).toEqual(['yt-song', 'disk:My Download.flac']);
+  });
+
+  it('keeps a device-only playlist through a merge, even when it is the playlists page’s own list', () => {
+    const local: LocalLibrarySnapshot = {
+      ...empty(),
+      playlists: [{ id: 'dechord-local-pl', title: 'On the plane', createdAt: 1, updatedAt: 1, tracks: [track('a')] }],
+    };
+    expect(mergeLibrary(local, cloud()).playlists.map((p) => p.id)).toEqual(['dechord-local-pl']);
+  });
+
+  it('does not remove a song from a playlist because it was un-liked', () => {
+    localStorage.setItem(
+      'dechord:cloud:deleted',
+      JSON.stringify({ likes: ['unliked'], history: [], playlists: [], saved: [], cards: [], disliked: [] }),
+    );
+    const local: LocalLibrarySnapshot = {
+      ...empty(),
+      playlists: [{ id: 'pl', title: 'Trip', createdAt: 1, updatedAt: 50, tracks: [track('unliked'), track('kept')] }],
+    };
+    // Un-liking a song takes it out of Liked Songs, not out of playlists it was added to.
+    expect(mergeLibrary(local, cloud()).playlists[0]!.tracks.map((t) => t.videoId)).toEqual(['unliked', 'kept']);
+  });
+});
+
+describe('removing a song from a playlist on one device', () => {
+  beforeEach(() => {
+    localStorage.clear();
+  });
+
+  it('stays removed after merging with the other device’s older copy', () => {
+    // Windows removed 'b' at time 300; Android's copy still lists it.
+    const local: LocalLibrarySnapshot = {
+      ...empty(),
+      playlists: [
+        { id: 'pl', title: 'Trip', createdAt: 1, updatedAt: 300, tracks: [track('a'), track('c')], removed: { b: 300 } },
+      ],
+    };
+    const other = cloud({
+      playlists: [{ id: 'pl', title: 'Trip', createdAt: 1, updatedAt: 200, tracks: [track('a'), track('b'), track('c')] }],
+    });
+    const merged = mergeLibrary(local, other);
+    expect(merged.playlists[0]!.tracks.map((t) => t.videoId)).toEqual(['a', 'c']);
+  });
+
+  it('puts the song back when it is added again on either device', () => {
+    const local: LocalLibrarySnapshot = {
+      ...empty(),
+      playlists: [
+        { id: 'pl', title: 'Trip', createdAt: 1, updatedAt: 400, tracks: [track('a'), track('b')], removed: {} },
+      ],
+    };
+    const other = cloud({
+      playlists: [
+        { id: 'pl', title: 'Trip', createdAt: 1, updatedAt: 300, tracks: [track('a')], removed: { b: 300 } },
+      ],
+    });
+    // The newer edit (re-adding b here) wins over the older removal.
+    expect(mergeLibrary(local, other).playlists[0]!.tracks.map((t) => t.videoId)).toEqual(['a', 'b']);
+  });
+
+  it('lets a newer removal win over an older edit elsewhere', () => {
+    const local: LocalLibrarySnapshot = {
+      ...empty(),
+      playlists: [
+        { id: 'pl', title: 'Trip', createdAt: 1, updatedAt: 100, tracks: [track('a'), track('b'), track('c')] },
+      ],
+    };
+    const other = cloud({
+      playlists: [
+        { id: 'pl', title: 'Trip', createdAt: 1, updatedAt: 500, tracks: [track('c'), track('a')], removed: { b: 500 } },
+      ],
+    });
+    expect(mergeLibrary(local, other).playlists[0]!.tracks.map((t) => t.videoId)).toEqual(['c', 'a']);
   });
 });

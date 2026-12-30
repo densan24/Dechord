@@ -151,3 +151,51 @@ describe('the on-device library', () => {
     expect(fresh.playlist('pl-old')?.updatedAt).toBe(42);
   });
 });
+
+describe('a playlist remembers songs taken out of it', () => {
+  beforeEach(() => {
+    localStorage.clear();
+  });
+
+  it('records the removal with its time, and forgets it when the song is added again', () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(1000);
+      const list = createPlaylist('Trip');
+      addToPlaylist(list.id, [track('a'), track('b')]);
+      vi.setSystemTime(2000);
+      removeTrackFromPlaylist(list.id, 'a');
+      expect(playlist(list.id)?.removed).toEqual({ a: 2000 });
+      vi.setSystemTime(3000);
+      addToPlaylist(list.id, [track('a')]);
+      expect(playlist(list.id)?.tracks.map((t) => t.videoId)).toEqual(['b', 'a']);
+      expect(playlist(list.id)?.removed).toEqual({});
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('does not record a removal for a song that was not in the playlist', () => {
+    const list = createPlaylist('Trip');
+    addToPlaylist(list.id, [track('a')]);
+    removeTrackFromPlaylist(list.id, 'not-there');
+    expect(playlist(list.id)?.removed).toEqual({});
+  });
+
+  it('carries a stored playlist’s removal map through a reload', async () => {
+    localStorage.setItem(
+      'dechord:library',
+      JSON.stringify({
+        likes: [],
+        history: [],
+        playlists: [{ id: 'pl-old', title: 'Old', createdAt: 42, updatedAt: 43, tracks: [], removed: { x: 50 } }],
+        saved: [],
+        cards: [],
+        disliked: [],
+      }),
+    );
+    vi.resetModules();
+    const fresh = await import('./local');
+    expect(fresh.playlist('pl-old')?.removed).toEqual({ x: 50 });
+  });
+});

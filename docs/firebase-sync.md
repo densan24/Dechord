@@ -56,6 +56,11 @@ When the two devices' copies differ:
   add on one phone is not lost because the other was reordered.
 - Duplicate video ids are dropped; a track is in a playlist once.
 - Equal timestamps keep this device's order, which is the one on screen.
+- A song removed from a playlist is recorded on it (`removed`: video id → time).
+  A removal made with the newer edit is honoured, so the other device's older
+  copy cannot put the song back; a removal from an older copy yields to a newer
+  edit elsewhere (that edit may have added it back). Re-adding the song clears
+  the entry. The merge errs toward resurrecting a row rather than losing one.
 - A deleted playlist is a tombstone (`deleted.playlists`) and stays deleted
   everywhere.
 
@@ -64,7 +69,16 @@ an ordering decision to an older edit. Track membership is never lost either
 way, and the ordering can be corrected by reordering again.
 
 Reordering is `moveTrackInPlaylist(id, videoId, toIndex)` in
-`app/src/data/music/local.ts`; it is a stamped change like any other.
+`app/src/data/music/local.ts`; the Playlists page reaches it through
+**⋯ → Reorder Songs** (drag the handle, or move it with ArrowUp/ArrowDown and
+the touch buttons), and it is a stamped change like any other.
+
+### Device-only content is never part of a merge
+
+Downloaded tracks and local files (`disk:`, `src:`, `dechord-local://`) exist
+on one device only. A merge keeps this device's own device-only likes, plays,
+playlist rows and playlists as they are, and the other device's device-only ids
+never enter it. Only `syncedOnly(...)` is ever written to Firestore.
 
 ## Offline edits and failure
 
@@ -87,6 +101,27 @@ made and are never pushed to another device. Both devices merge post-account cha
 real time through Firestore, and a dislike wins over a like from the other device.
 
 Signing out or pausing sync keeps both local and cloud data intact; nothing is deleted.
+
+### Account linking
+
+- The device records which account it last synced (`dechord:cloud:account`). The
+  same account signing back in keeps its baseline, so edits made while signed out
+  still merge.
+- A **different** account signing in on the same device re-bases the baseline
+  from the library as it stands at that moment: the previous person's changes are
+  never uploaded into the new account's document, and the device's library is
+  not wiped.
+- Signing out stops the watcher and keeps the local library as it is.
+- Sync status is shown on the Account card: Syncing…, "Synced 5 min ago", the
+  error text with a **Retry** button. The last-synced time is per session.
+
+### Backup and restore
+
+The account document is the backup: `users/{uid}/library/main` holds likes,
+history, playlists, saved lists and tombstones. To restore, sign in on any
+device with sync on and the merge brings the account's entries back; local
+entries that predate the account stay put. Firestore's own point-in-time
+recovery / exports cover mistaken deletions at the project level.
 
 ## Security
 
