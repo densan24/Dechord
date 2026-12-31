@@ -28,6 +28,26 @@ const BAD_ARTIST = /\b(?:ai\s*(?:music|cover|voice|generator|sings|studio|lab)|s
 /** Markers that describe the seed itself: a nightcore or karaoke station may keep them. */
 const SEED_MARKERS = /\b(?:karaoke|tribute|parody|mashup|megamix|sped\s+up|slowed|nightcore|8d\s+audio|ai|suno|udio|cover)\b/i;
 
+/** How far a re-upload's length may drift from the seed's before it's a different song. */
+const REUPLOAD_SECONDS_TOLERANCE = 30;
+
+/** Same song uploaded again by an unrelated channel, which `/next` mixes into a station. */
+function isSeedReupload(track: Track, seed: Track): boolean {
+  const title = normalisedTitle(track.title);
+  if (!title || title !== normalisedTitle(seed.title)) return false;
+  const trackArtists = artistSet(artistLine(track));
+  const seedArtists = artistSet(artistLine(seed));
+  if (!trackArtists.size || !seedArtists.size || [...trackArtists].some((name) => seedArtists.has(name))) return false;
+  if (
+    track.durationSec !== null &&
+    seed.durationSec !== null &&
+    Math.abs(track.durationSec - seed.durationSec) > REUPLOAD_SECONDS_TOLERANCE
+  ) {
+    return false;
+  }
+  return true;
+}
+
 export function isUnwantedCandidate(track: Track, seed?: Track | null): boolean {
   const title = track.title.trim();
   if (!title) return true;
@@ -35,6 +55,7 @@ export function isUnwantedCandidate(track: Track, seed?: Track | null): boolean 
   if (!seedHasMarkers) {
     if (BAD_TITLE.some((pattern) => pattern.test(title))) return true;
     if (BAD_ARTIST.test(artistLine(track))) return true;
+    if (seed && isSeedReupload(track, seed)) return true;
   }
   // Too short to be a song (stingers, ads, AI snippets), or a multi-hour loop.
   if (track.durationSec !== null && (track.durationSec < 35 || track.durationSec > 1500)) return true;

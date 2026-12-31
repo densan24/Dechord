@@ -41,6 +41,27 @@ describe('queue quality', () => {
     expect(isUnwantedCandidate(track('k2', 'Another Song Karaoke', 'Karaoke Club'), karaokeSeed)).toBe(false);
   });
 
+  it('rejects a re-upload of the seed song by another channel', () => {
+    const coldWater = track('seed', 'Cold Water (feat. Justin Bieber) [Official Dance Video]', 'Major Lazer', 208);
+    expect(
+      isUnwantedCandidate(track('fan', 'Cold Water (feat. Justin Bieber) [Official Video]', 'Random Uploads', 208), coldWater),
+    ).toBe(true);
+    expect(
+      isUnwantedCandidate(track('cut', 'Cold Water (feat. Justin Bieber) [Official Audio]', 'Major Lazer', 208), coldWater),
+    ).toBe(false);
+    expect(isUnwantedCandidate(track('other', 'Lean On', 'DJ Snake', 176), coldWater)).toBe(false);
+  });
+
+  it('does not reject a different song that merely shares a title and has a different length', () => {
+    const sheeran = track('seed', 'Perfect', 'Ed Sheeran', 261);
+    expect(isUnwantedCandidate(track('other', 'Perfect', 'One Direction', 202), sheeran)).toBe(false);
+  });
+
+  it('keeps other-uploader variants when the seed itself is a cover or remix', () => {
+    const cover = track('seed', 'Cold Water (Cover)', 'Fan One', 208);
+    expect(isUnwantedCandidate(track('other', 'Cold Water (Cover)', 'Fan Two', 208), cover)).toBe(false);
+  });
+
   it('ranks Last.fm similar artists and tracks ahead of unrelated ones', () => {
     const candidates = [
       { track: track('other', 'Random Track', 'Unrelated Artist') },
