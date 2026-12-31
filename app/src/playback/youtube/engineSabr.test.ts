@@ -286,6 +286,26 @@ describe('a burst of identical Shaka errors', () => {
   });
 });
 
+describe('a playhead that stops while the element still claims it has data', () => {
+  it('is noticed and the track is picked up again', async () => {
+    const audio = new FakeAudio();
+    const engine = new YouTubeEngine(audio as unknown as HTMLAudioElement);
+    const fatal = vi.fn();
+    engine.onFatal = fatal;
+    await engine.load('song');
+    // The Windows log's 4-minute gap: first audio at 3023, then nothing until
+    // 3281, with the element at 5.7s. No error came, and the watchdog's
+    // "starved" rule only looked at readyState, which said it had data.
+    audio.currentTime = 5.7;
+    audio.readyState = 4;
+    audio.paused = false;
+    audio.bufferedTo = 50;
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(asked.length).toBeGreaterThan(1);
+    expect(fatal).not.toHaveBeenCalled();
+  });
+});
+
 describe('a SABR stream that keeps answering with nothing', () => {
   it('is picked up again instead of being retried for ever', async () => {
     const audio = new FakeAudio();
@@ -306,5 +326,33 @@ describe('a SABR stream that keeps answering with nothing', () => {
     // retry the same dead SABR session until the end of time.
     expect(asked.length).toBeGreaterThan(1);
     expect(fatal).not.toHaveBeenCalled();
+  });
+
+  it('leaves the client whose SABR session answered nothing, instead of asking it again first', async () => {
+    const audio = new FakeAudio();
+    const engine = new YouTubeEngine(audio as unknown as HTMLAudioElement);
+    const fatal = vi.fn();
+    engine.onFatal = fatal;
+    await engine.load('song');
+    const shaka = fake.player!;
+    // WEB died mid-track (stream lost -> next client), so the track is now on
+    // MWEB, whose SABR session answers nothing at all.
+    shaka.emitError(new fake.ShakaError(2, 3, 3016, 'x'));
+    await vi.advanceTimersByTimeAsync(0);
+    // Picked up on MWEB at 5.7s, with nothing new arriving (the log: "at 5.7s,
+    // buffered to 0.0s, readyState 1").
+    audio.currentTime = 5.7;
+    audio.bufferedTo = 0;
+    audio.readyState = 1;
+    audio.paused = false;
+    asked.length = 0;
+    for (let i = 0; i < 8; i++) {
+      shaka.failSegment(emptyResponse());
+      await vi.advanceTimersByTimeAsync(3300);
+    }
+    // The dead SABR client is left behind: the next ask is not MWEB again.
+    expect(asked.length).toBeGreaterThan(0);
+    expect(asked[0]).not.toMatch(/^song:MWEB@/);
+    expect(excluded).toContain('MWEB');
   });
 });

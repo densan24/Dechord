@@ -141,13 +141,20 @@ const LOOK_GAP_MS = 5_000;
 export interface PlayheadSample {
   now: number;
   positionSec: number;
-  /** Meant to be playing, with no data to play. A paused, ended or fully buffered element never is. */
-  starved: boolean;
+  /**
+   * Meant to be playing: not paused, not ended, and the connection is up.
+   * Whether the element says it has data is not the question — a dead MSE
+   * pipeline can go on reporting readyState 4 while the playhead sits still
+   * (a Windows log, 2026-12-31: first audio at 5.7 s, then nothing for four
+   * minutes, no error, and the watchdog said it was fed).
+   */
+  playing: boolean;
 }
 
 /**
- * Notices silence that raised no error: requests that hang, or retries that
- * never bring anything. Fed about once a second; answers true once per stall.
+ * Notices silence that raised no error: requests that hang, retries that
+ * never bring anything, or an element that says it has data while its
+ * playhead does not move. Fed about once a second; answers true once per stall.
  */
 export class StallWatchdog {
   private since: number | null = null;
@@ -158,8 +165,8 @@ export class StallWatchdog {
     this.last = sample;
     const moved = last === null || sample.positionSec !== last.positionSec;
     const slept = last !== null && sample.now - last.now > LOOK_GAP_MS;
-    if (!sample.starved || moved || slept) {
-      this.since = sample.starved ? sample.now : null;
+    if (!sample.playing || moved || slept) {
+      this.since = sample.playing ? sample.now : null;
       return false;
     }
     this.since ??= sample.now;

@@ -381,11 +381,13 @@ describe('a stream refused mid-track', () => {
     await listen(audio, 2);
     fake.player!.emitError(http(403));
     await settle();
-    await vi.advanceTimersByTimeAsync(40_000);
+    // Listening to it, as a listener would: the replay from 0 plays on, and a
+    // playhead that does move is not the silence the watchdog watches for.
+    await listen(audio, 40);
     expect(fatal).not.toHaveBeenCalled();
     expect(recovered).toHaveBeenCalled();
     expect(fake.loadedAt.at(-1)).toBe(0);
-    expect(audio).toMatchObject({ currentTime: 0, paused: false });
+    expect(audio.paused).toBe(false);
   });
 
   it('tries the cold restart only once when the track cannot play at all', async () => {

@@ -1752,7 +1752,7 @@ export class YouTubeEngine {
     if (!on) return;
     let lastSec = this.audio.currentTime;
     this.healthTimer = setInterval(() => {
-      const { currentTime, paused, ended, readyState } = this.audio;
+      const { currentTime, paused, ended } = this.audio;
       const heard = currentTime - lastSec;
       lastSec = currentTime;
       if (currentTime > 0.05) this.lastKnownSec = currentTime;
@@ -1760,8 +1760,11 @@ export class YouTubeEngine {
       if (heard > 0 && heard < 5) this.budget.heard(heard);
       if (!this.current || this.loading) return;
       if (this.pendingRecovery) return this.recover(this.pendingRecovery.why, this.pendingRecovery.newVisitor);
-      const starved = !paused && !ended && readyState < (HTMLMediaElement.HAVE_FUTURE_DATA ?? 3) && !isOffline();
-      if (this.watchdog.look({ now: Date.now(), positionSec: currentTime, starved })) {
+      // "Playing" is the listener's intent and the connection, not what the
+      // element claims about its buffer: a frozen playhead on an element that
+      // still reports readyState 4 is exactly the silence this catches.
+      const playing = !paused && !ended && !isOffline();
+      if (this.watchdog.look({ now: Date.now(), positionSec: currentTime, playing })) {
         this.recover('no audio is arriving', false);
       }
     }, HEALTH_CHECK_MS);
