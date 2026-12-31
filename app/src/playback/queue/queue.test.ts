@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Track } from '@/data/music/types';
-import { artistSet, extendStation, isSameRecording, type Candidate } from './builder';
+import { artistSet, extendStation, isSameRecording, isSameSong, type Candidate } from './builder';
 import {
   applyJump,
   asEntry,
@@ -85,6 +85,31 @@ describe('extendStation (QueueBuilder)', () => {
   it('counts a reordered credit as one artist for the cap', () => {
     const candidates = [song('v1', 'One', 'Pritam, Arijit Singh'), song('v2', 'Two', 'Arijit Singh, Pritam'), { track: { ...track('v3', 'Three'), artists: [{ name: 'Pritam & Arijit Singh', id: null }] }, isVideo: false }];
     expect(ids(extendStation([track('seed', 'Seed', 'Nucleya')], candidates, 10))).toEqual(['v1', 'v2']);
+  });
+});
+
+describe('a station after tapping one searched song', () => {
+  const seed = track('seed', 'Kesariya (Official Video)', 'Arijit Singh');
+
+  it('recognises alternate versions of one song without calling them the same recording', () => {
+    expect(isSameSong(seed, track('v1', 'Kesariya', 'Arijit Singh'))).toBe(true);
+    expect(isSameSong(seed, track('v2', 'Kesariya (Remix)', 'Arijit Singh'))).toBe(true);
+    expect(isSameSong(seed, track('v3', 'Kesariya - Slowed + Reverb', 'Arijit Singh'))).toBe(true);
+    expect(isSameSong(seed, track('v4', 'Kesariya', 'Another Artist'))).toBe(false);
+    expect(isSameRecording(seed, track('v2', 'Kesariya (Remix)', 'Arijit Singh'))).toBe(false);
+  });
+
+  it('moves on to other songs instead of queuing more versions of the tapped one', () => {
+    const candidates = [
+      song('v1', 'Kesariya (Official Audio)', 'Arijit Singh'),
+      song('v2', 'Kesariya (Remix)', 'Arijit Singh'),
+      song('v3', 'Kesariya - Slowed + Reverb', 'Arijit Singh'),
+      song('v4', 'Kesariya (Live)', 'Arijit Singh'),
+      song('v5', 'Tum Hi Ho', 'Arijit Singh'),
+      song('v6', 'Channa Mereya', 'Arijit Singh'),
+      song('v7', 'Sajni', 'Arijit Singh'),
+    ];
+    expect(ids(extendStation([seed], candidates, 10))).toEqual(['v5', 'v6', 'v7']);
   });
 });
 

@@ -73,9 +73,9 @@ export async function searchRaw(query: string, params?: string, signal?: AbortSi
 
 /**
  * The Search page: one general query plus channel and playlist filters, asked
- * in parallel. `albums` is empty on purpose — YouTube sells no albums, and a
- * section that can never fill is a dead link, which is exactly what the
- * Dechord-era pages showed off the music host.
+ * in parallel. YouTube's music search row states its own kind ("Song", "Album",
+ * "Playlist", "Episode", "Profile"), so the rows are sorted into Apple's
+ * sections by what each row says it is.
  */
 export async function search(query: string, signal?: AbortSignal): Promise<SearchResults> {
   const [general, channels, playlists] = await Promise.all([
@@ -85,21 +85,24 @@ export async function search(query: string, signal?: AbortSignal): Promise<Searc
   ]);
 
   const generalItems = itemsIn(general);
-  const videos = generalItems.filter((item) => item.kind === 'video');
-  const mixes = generalItems.filter((item) => item.kind === 'playlist');
   const playlistItems = itemsIn(playlists).filter((item) => item.kind === 'playlist');
 
-  const seen = new Set<string>();
-  const unique = (items: MusicItem[]) => items.filter((item) => (seen.has(item.id) ? false : (seen.add(item.id), true)));
-
-  return {
-    top: unique([...videos.slice(0, 1), ...mixes.slice(0, 1)]),
-    songs: unique(videos).slice(0, 20),
-    artists: unique(itemsIn(channels).filter((item) => item.kind === 'artist')).slice(0, 12),
-    albums: [],
-    playlists: unique(playlistItems).slice(0, 12),
-    videos: videos.slice(0, 20),
+  const unique = (items: MusicItem[]) => {
+    const seen = new Set<string>();
+    return items.filter((item) => (seen.has(item.id) ? false : (seen.add(item.id), true)));
   };
+  const ofKind = (kind: MusicItem['kind']) => generalItems.filter((item) => item.kind === kind);
+
+  const songs = unique([...ofKind('song'), ...ofKind('episode')]).slice(0, 20);
+  const artists = unique([...itemsIn(channels).filter((item) => item.kind === 'artist'), ...ofKind('artist')]).slice(0, 12);
+  const albums = unique(ofKind('album')).slice(0, 12);
+  const mixes = unique([...playlistItems, ...ofKind('playlist')]).slice(0, 12);
+  const videos = unique(ofKind('video')).slice(0, 20);
+
+  // The top row is the first of each kind, in Apple's order.
+  const top = unique([songs[0], artists[0], albums[0], mixes[0]].filter((item): item is MusicItem => !!item));
+
+  return { top, songs, artists, albums, playlists: mixes, videos };
 }
 
 /** A search's results as shelves (genre pages, Home rows). */
@@ -134,8 +137,20 @@ export async function suggestions(input: string): Promise<string[]> {
 
 // ---- Playlists (which is what an album is on YouTube) -----------------------
 
-/** `browseId` for a playlist is `VL` + the list id; YouTube 400s without it. */
-export const playlistBrowseId = (id: string) => (id.startsWith('VL') ? id : `VL${id}`);
+/** The id prefixes YouTube uses for playlists, mixes, albums and generated lists. */
+const PLAYLIST_PREFIXES = ['PL', 'OLAK5uy_', 'RD', 'FL', 'LL', 'UU', 'WL', 'LM'];
+
+/** Whether [id] names one of YouTube's lists (as opposed to a channel or a search page). */
+export function isPlaylistId(id: string): boolean {
+  const bare = id.replace(/^VL/, '');
+  return PLAYLIST_PREFIXES.some((prefix) => bare.startsWith(prefix));
+}
+
+/** The `browseId` YouTube expects for a playlist: `VL` + the list id. */
+export const playlistBrowseId = (id: string): string => (id.startsWith('VL') ? id : `VL${id}`);
+
+/** The other shape to try when YouTube refuses the preferred one for a list. */
+export const alternatePlaylistBrowseId = (id: string): string => id.replace(/^VL/, '');
 
 export const isAlbumId = (id: string) => id.replace(/^VL/, '').startsWith('OLAK5uy_');
 
@@ -145,14 +160,41 @@ export interface PlaylistChunk {
   next: string | null;
 }
 
-export async function playlist(id: string, signal?: AbortSignal): Promise<PlaylistChunk> {
-  const listId = id.replace(/^VL/, '');
-  const data = await ytRequest<Raw>('browse', { browseId: `VL${listId}` }, { signal });
+async function browsePlaylist(browseId: string, listId: string, signal?: AbortSignal): Promise<PlaylistChunk> {
+  const data = await ytRequest<Raw>('browse', { browseId }, { signal });
   const tracks = tracksIn(data);
-  if (!tracks.length && !findOne(data, 'playlistMetadataRenderer')) {
+  const hasHeader =
+    findOne(data, 'playlistMetadataRenderer') ||
+    findOne(data, 'pageHeaderViewModel') ||
+    findOne(data, 'musicResponsiveHeaderRenderer') ||
+    findOne(data, 'playlistHeaderRenderer') ||
+    findOne(data, 'playlistVideoListRenderer') ||
+    findOne(data, 'musicPlaylistShelfRenderer') ||
+    findOne(data, 'musicShelfRenderer');
+  if (!tracks.length && !hasHeader) {
     throw new YtError('That playlist is empty, private, or gone from YouTube.', 404);
   }
   return { header: playlistHeader(data, listId), tracks, next: nextToken(data) };
+}
+
+/**
+ * A YouTube playlist, mix or auto-generated album. YouTube's `VL` prefix is
+ * needed for ordinary `PL…` lists but refused for some `RD…` mixes (and vice
+ * versa on a bare id), so a refusal of one shape retries the other before the
+ * page gives up.
+ */
+export async function playlist(id: string, signal?: AbortSignal): Promise<PlaylistChunk> {
+  const listId = id.replace(/^VL/, '');
+  const preferred = playlistBrowseId(id);
+  try {
+    return await browsePlaylist(preferred, listId, signal);
+  } catch (error) {
+    const alternate = alternatePlaylistBrowseId(id);
+    // Only a refused browse id is worth the second call; an empty or private
+    // list answered fine the first time.
+    if (!(error instanceof YtError) || error.status !== 400 || !alternate || alternate === preferred) throw error;
+    return browsePlaylist(alternate, listId, signal);
+  }
 }
 
 /** One more page of a list. */
@@ -300,6 +342,11 @@ export async function genreShelf(query: string, signal?: AbortSignal): Promise<S
 /** What a "See All" link on a shelf should open. */
 export async function anyPage(browseId: string, signal?: AbortSignal): Promise<BrowsePage | null> {
   if (isGenreId(browseId)) return genrePage(browseId, signal);
+  // A See All link can carry a bare playlist id; /browse 400s on those.
+  if (isPlaylistId(browseId)) {
+    const chunk = await playlist(browseId, signal);
+    return { title: chunk.header.title, shelves: [], grid: [], tracks: chunk.tracks };
+  }
   const data = await ytRequest<Raw>('browse', { browseId }, { signal });
   const shelves = shelvesIn(data, '');
   return { title: shelves[0]?.title ?? '', shelves, grid: shelves[0]?.items ?? [], tracks: tracksIn(data) };

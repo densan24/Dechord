@@ -1,3 +1,4 @@
+import { isAlbumId, isPlaylistId } from '@/data/music/yt/source';
 import type { BrowseLink, MusicItem } from '@/data/music/types';
 
 /** Where tapping an item goes; null for songs and videos, which play instead. */
@@ -26,9 +27,14 @@ export function albumHref(id: string | null): string | null {
   return id ? `/album/${encodeURIComponent(id)}` : null;
 }
 
-/** See All and mood/genre pages. Playlists open as playlists. */
+/**
+ * See All and mood/genre pages. A playlist — bare or VL-prefixed — opens as a
+ * playlist, an album list (`OLAK5uy_…`) as an album, and a music-host album id
+ * (`MPREb_…`) as an album too.
+ */
 export function browseHref(link: BrowseLink): string {
-  if (link.browseId.startsWith('VL')) return `/playlist/${encodeURIComponent(link.browseId)}`;
+  if (isAlbumId(link.browseId)) return `/album/${encodeURIComponent(link.browseId)}`;
+  if (link.browseId.startsWith('VL') || isPlaylistId(link.browseId)) return `/playlist/${encodeURIComponent(link.browseId)}`;
   if (link.browseId.startsWith('MPREb_')) return `/album/${encodeURIComponent(link.browseId)}`;
   if (link.browseId.startsWith('UC')) return `/artist/${encodeURIComponent(link.browseId)}`;
   const query = link.params ? `?params=${encodeURIComponent(link.params)}` : '';

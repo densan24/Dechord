@@ -21,6 +21,7 @@ import { asRecord, bestThumbnail, findOne, type Raw } from '@/data/music/yt/clie
 import * as yt from '@/data/music/yt/source';
 import * as local from './local';
 import { lastFmGuidanceNow } from './lastfm';
+import { isSameSong } from '@/playback/queue/builder';
 import { isUnwantedCandidate, rankCandidates } from '@/playback/queue/quality';
 import { LIBRARY_SECTIONS, type LibrarySection } from './library';
 import type {
@@ -628,7 +629,10 @@ export async function fetchRadio(videoId: string, seed?: Track | null): Promise<
   const disliked = new Set(local.librarySnapshot().disliked);
   const clean = result.rows
     .filter((row) => !disliked.has(row.track.videoId))
-    .filter((row) => !isUnwantedCandidate(row.track, knownSeed));
+    .filter((row) => !isUnwantedCandidate(row.track, knownSeed))
+    // YouTube's watch queue opens with other cuts and edits of the very song
+    // playing; a station has to move on to different music.
+    .filter((row) => !knownSeed || !isSameSong(knownSeed, row.track));
   return {
     candidates: knownSeed ? rankCandidates(clean, knownSeed, await guidance) : clean,
     seedIsVideo: true,
