@@ -435,3 +435,14 @@ Together with the Major Lazer and Calvin Harris traces, **three distinct tracks 
 **Separate full-screen regression:** the Audio selector and the full-screen layout still have inconsistent state inputs: `VideoQuality` reads persisted `videoOn`, while `FullScreenPlayer` derives `video` from `useHasVideo` and `theater` from `video && !showQueue`. Danny's screenshot shows the wrong full-screen presentation after installing PR #31. Track this separately in Issue #28; Audio mode must immediately render the audio-player layout and keep title, scrubber and transport visible in a Windows desktop viewport.
 
 **Issue records:** [Issue #20 post-merge playback failure and new trace](https://github.com/densan24/Dechord/issues/20#issuecomment-8254563861); [Issue #28 full-screen Audio/layout regression](https://github.com/densan24/Dechord/issues/28#issuecomment-8254501016).
+
+
+**Fourth independent recording — Metro Boomin, Future & Travis Scott, “CINDERELLA (RL LA 2024)” (\`aOKBxZ23hV4\`) — 31 Dec 2026:**
+- \`+1296.063s\`: signed-in WEB SABR starts (itag 251, Opus 135 kbps); first audio after 2.998 s.
+- \`+1302.292s\`: Shaka **3014** at playhead 5.6 s, buffered 0.0 s, readyState 1; WEB is refused and skipped.
+- \`+1304.417s\`: signed-in MWEB SABR begins and resumes at 5.6 s.
+- \`+4742.184s\`: later version-scan diagnostic; the accompanying Stats for Nerds snapshot still identifies MWEB SABR, Opus 135 kbps. This is 3,437.767 s (about 57m18s) after the MWEB handoff. It may indicate the player was still on MWEB at the later snapshot, but does **not** prove this exact recording played continuously for that whole interval; no explicit playback-state or track-transition events are included.
+
+**Important new error distinction:** Shaka's official error reference defines 3014 as \`MEDIA_SOURCE_OPERATION_FAILED\`; \`error.data[0]\` is the media element's \`MediaError\` code and \`error.data[1]\` is the segment URI, if any. 3016 is a different code, \`VIDEO_ERROR\`. See [Shaka error reference](https://shaka-player.github.io/shaka-player-release/docs/api/shaka.util.Error.html). This is the fourth distinct recording showing early signed-WEB SABR failure and recovery to signed MWEB, but this trace's 3014 means the evidence now spans at least two Shaka media-pipeline error paths (3014 and 3016). The excerpt omits the raw \`error.data\`, so the underlying browser media error and triggering segment are unknown.
+
+As with the earlier traces, this excerpt does not show a later 1002, the PR #31 empty-response counter/threshold, a fatal MWEB error, deck identity, or an explicit playback-stop event. **Next diagnostic requirement:** retain the structured Shaka error payload safely—3014 \`data[0]\` MediaError code and \`data[1]\` segment identity (redacted/hashed, never the private URI), plus 3016's browser error details—alongside deck, source/client, buffer and recovery state. Do not infer the root cause from the error number alone.
