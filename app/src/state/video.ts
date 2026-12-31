@@ -28,9 +28,12 @@ interface VideoState {
   quality: VideoQuality;
   /** The height actually on screen, as Shaka reports the active rendition. */
   activeHeight: number | null;
+  /** Audio-only by default; the picture is streamed only after an explicit opt-in. */
+  videoOn: boolean;
 }
 
 const QUALITY_KEY = 'dechord:video-quality';
+const VIDEO_ON_KEY = 'dechord:video-on';
 
 function storedQuality(): VideoQuality {
   const stored = localStorage.getItem(QUALITY_KEY);
@@ -46,7 +49,14 @@ export const useVideo = create<VideoState>()(() => ({
   heights: [],
   quality: storedQuality(),
   activeHeight: null,
+  videoOn: localStorage.getItem(VIDEO_ON_KEY) === '1',
 }));
+
+/** Turns the video picture on or off; off keeps playback audio-only and streams no picture. */
+export function setVideoOn(videoOn: boolean): void {
+  localStorage.setItem(VIDEO_ON_KEY, videoOn ? '1' : '0');
+  useVideo.setState({ videoOn });
+}
 
 /** Holds the picture at [quality] from now on; the deck reloads it at the same moment. */
 export function setVideoQuality(quality: VideoQuality): void {

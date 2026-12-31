@@ -890,23 +890,21 @@ export function FullScreenPlayer() {
       <button ref={close} data-fs-corner className={`${corner} top-4 left-5`} aria-label="Close" onClick={() => setFullScreen(false)}>
         <ChevronDown size={22} />
       </button>
-      {/* The music video's quality, just inside the full-screen button. */}
-      {video && (
-        <div
-          data-fs-corner
-          className={`absolute top-[18px] z-3 transition-[opacity,right] duration-300 ease-panel ${hidden}${
-            showWindowFullScreen
-              ? videoLyricsOpen
-                ? ' right-15 sm:right-[400px]'
-                : ' right-15'
-              : videoLyricsOpen
-                ? ' right-5 sm:right-[360px]'
-                : ' right-5'
-          }`}
-        >
-          <VideoQuality />
-        </div>
-      )}
+      {/* Audio-only / video quality, just inside the full-screen button. */}
+      <div
+        data-fs-corner
+        className={`absolute top-[18px] z-3 transition-[opacity,right] duration-300 ease-panel ${hidden}${
+          showWindowFullScreen
+            ? videoLyricsOpen
+              ? ' right-15 sm:right-[400px]'
+              : ' right-15'
+            : videoLyricsOpen
+              ? ' right-5 sm:right-[360px]'
+              : ' right-5'
+        }`}
+      >
+        <VideoQuality />
+      </div>
       {/* Shown except when the window is already maximized (the player already fills the
           screen there). In OS full screen it becomes an exit toggle, so the user can
           leave full screen from the app. */}

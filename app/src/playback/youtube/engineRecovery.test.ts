@@ -205,6 +205,10 @@ const GOOD_URL = 'https://rr1.googlevideo.com/videoplayback?expire=4000000000&c=
 const EXPIRED_URL = 'https://rr1.googlevideo.com/videoplayback?expire=1000000000&c=VISIONOS';
 const http = (status: number, url = GOOD_URL, severity = 2) => new fake.ShakaError(severity, 1, 1001, url, status, '', {});
 const dropped = () => new fake.ShakaError(1, 1, 1002, GOOD_URL, new Error('Failed to fetch'));
+/** What Windows logged around the 60 s jam: the SABR adapter's fatal empty response. */
+const emptyResponse = () => new fake.ShakaError(2, 1, 1002, 'Empty response with no redirect information', { info: '' });
+/** A critical network fetch failure carrying the URL, as HttpFetchPlugin/HttpXhrPlugin emit. */
+const criticalNetworkDrop = () => new fake.ShakaError(2, 1, 1002, GOOD_URL, new Error('Failed to fetch'));
 
 /** Lets everything already under way finish, without time passing. */
 const settle = () => vi.advanceTimersByTimeAsync(0);
@@ -502,6 +506,67 @@ describe('segments that fail in passing', () => {
     window.dispatchEvent(new Event('online'));
     await vi.advanceTimersByTimeAsync(0);
     expect(shaka.retryStreaming).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('critical empty responses with no HTTP status', () => {
+  it('moves off the client before the 60 s wall instead of ignoring them until the watchdog fires', async () => {
+    const { audio, shaka, recovered, fatal } = await playing();
+    await listen(audio, 20);
+    // SABR pre-buffered to the ~60 s wall; every request past it comes back empty.
+    audio.bufferedTo = 60;
+    for (let i = 0; i < 3; i++) shaka.emitError(emptyResponse());
+    await settle();
+    expect(recovered).toHaveBeenCalledTimes(1);
+    expect(fatal).not.toHaveBeenCalled();
+    expect(youtube.excluded).toEqual(['VISIONOS']);
+    expect(fake.loadedAt).toEqual([0, 20]);
+    expect(audio).toMatchObject({ currentTime: 20, paused: false });
+  });
+
+  it('fails a starting stream at once instead of waiting 15 s for audio', async () => {
+    fake.loads.push(() => new Promise(() => undefined));
+    const audio = new FakeAudio();
+    const engine = new YouTubeEngine(audio as unknown as HTMLAudioElement);
+    const loading = engine.load('song');
+    await settle();
+    for (let i = 0; i < 3; i++) fake.player!.emitError(emptyResponse());
+    await settle();
+    const track = await loading;
+    expect(track.client).toBe('WEB');
+    expect(youtube.asked).toEqual(['song:VISIONOS@0', 'song:WEB@0']);
+  });
+
+  it('still tolerates a single passing empty response', async () => {
+    const { audio, shaka, recovered } = await playing();
+    await listen(audio, 20);
+    shaka.emitError(emptyResponse());
+    await settle();
+    expect(recovered).not.toHaveBeenCalled();
+    expect(youtube.asked).toHaveLength(1);
+  });
+
+  it('delivered through both Shaka error paths leaves no stale segment retry behind', async () => {
+    const { audio, shaka, recovered } = await playing();
+    await listen(audio, 20);
+    audio.bufferedTo = 60;
+    for (let i = 0; i < 3; i++) shaka.failSegment(emptyResponse());
+    await settle();
+    expect(recovered).toHaveBeenCalledTimes(1);
+    expect(youtube.excluded).toEqual(['VISIONOS']);
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(shaka.retryStreaming).not.toHaveBeenCalled();
+  });
+
+  it('does not blame the client for a critical network drop with a URL', async () => {
+    online = false;
+    const { audio, shaka, recovered } = await playing();
+    await listen(audio, 20);
+    for (let i = 0; i < 3; i++) shaka.failSegment(criticalNetworkDrop());
+    await settle();
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(recovered).not.toHaveBeenCalled();
+    expect(youtube.excluded).toEqual([]);
   });
 });
 
