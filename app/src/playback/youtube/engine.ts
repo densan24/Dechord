@@ -54,6 +54,7 @@ import { freshVisitor, resolveStream, visitorDraws } from './resolveStream';
 import { ShakaPlayerAdapter } from './ShakaPlayerAdapter';
 import {
   CAPPED_SECONDS,
+  EMPTY_RESPONSE_LIMIT,
   isCappedUrl,
   isExpiredUrl,
   kindOfStatus,
@@ -214,6 +215,8 @@ export class YouTubeEngine {
   private coldRestartTried = false;
   /** Segment requests that failed in a row with nothing new buffered since. */
   private segmentFailures = { count: 0, bufferedTo: 0 };
+  /** Critical "Empty response with no redirect information" errors in a row with nothing new buffered. */
+  private emptyResponses = { count: 0, bufferedTo: 0 };
   /** Ends the wait for a starting stream at once, for an error that settles it. */
   private failStart: ((error: unknown) => void) | null = null;
   /** The response the playing track streams from, when it has direct URLs; the video picture comes from it too. */
@@ -1496,6 +1499,24 @@ export class YouTubeEngine {
     const refused = isRefusal(error);
     const gone = failureKind(error) === 'gone';
     const mediaDeath = isMediaDeath(error);
+    // Critical empty responses (Shaka 1002, no HTTP status) are a fatal answer
+    // from this client, not passing pacing: Windows sat silent for ~60 s while
+    // Shaka spewed them, and the watchdog then retried the very same client.
+    // Leave that client after a few in a row, or fail a starting load at once.
+    if (isEmptyResponse(error) && !isOffline()) {
+      const failures = this.emptyResponses;
+      const bufferedTo = this.bufferedToSec();
+      if (bufferedTo > failures.bufferedTo + 0.5 || bufferedTo < failures.bufferedTo - 0.5) failures.count = 0;
+      failures.bufferedTo = bufferedTo;
+      if (++failures.count >= EMPTY_RESPONSE_LIMIT) {
+        failures.count = 0;
+        const why = 'empty responses from this stream';
+        trackLog.w(`${line}; ${why}; ${this.whereabouts()}`, current?.videoId ?? null);
+        if (this.loading) return this.failStart?.(new Error(why));
+        if (current) return this.recover(why, false, true);
+      }
+      return;
+    }
     if (!refused && !gone && !mediaDeath) {
       trackLog.d(line, current?.videoId ?? null);
       return;
@@ -1517,7 +1538,9 @@ export class YouTubeEngine {
 
   /** A segment request failed in a way that may pass: ask again, slower each time, then with new URLs. */
   private onSegmentFailure(error: shaka.util.Error) {
-    if (isRefusal(error) || failureKind(error) === 'gone') return;
+    // The SABR adapter's fatal empty response is handled by onShakaError; don't
+    // also count it as a passing segment failure or arm a stale retry timer.
+    if (isEmptyResponse(error) || isRefusal(error) || failureKind(error) === 'gone') return;
     // SABR paces delivery by answering with no media, which Shaka calls a
     // failure; that is normal, so only the stall watchdog ends it. Addon
     // streams keep their own rule (recoverAddon).
@@ -1682,6 +1705,7 @@ export class YouTubeEngine {
     this.pendingRecovery = null;
     this.watchdog.reset();
     this.segmentFailures = { count: 0, bufferedTo: 0 };
+    this.emptyResponses = { count: 0, bufferedTo: 0 };
     if (!on) return;
     let lastSec = this.audio.currentTime;
     this.healthTimer = setInterval(() => {
@@ -1894,6 +1918,15 @@ function isRefusal(error: unknown): boolean {
   if (failureKind(error) === 'refused') return true;
   // The adapter's "Server streaming error": stream protection status 3, a token is required.
   return error.code === shaka.util.Error.Code.HTTP_ERROR && error.data?.[0] === 'Server streaming error';
+}
+
+/** The SABR adapter's fatal "Empty response with no redirect information", distinct from network fetch failures. */
+function isEmptyResponse(error: shaka.util.Error): boolean {
+  return (
+    error.code === shaka.util.Error.Code.HTTP_ERROR &&
+    error.severity === shaka.util.Error.Severity.CRITICAL &&
+    uriOf(error) === 'Empty response with no redirect information'
+  );
 }
 
 /**

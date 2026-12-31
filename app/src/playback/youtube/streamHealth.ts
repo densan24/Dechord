@@ -74,6 +74,9 @@ export function retryDelaySec(failures: number, status: number | null = null, re
 /** Failed segment requests in a row, with nothing new buffered, before the URLs themselves are replaced. */
 export const MAX_SEGMENT_RETRIES = 5;
 
+/** Critical Shaka HTTP_ERROR empty responses in a row with no new buffered audio before leaving this client. */
+export const EMPTY_RESPONSE_LIMIT = 3;
+
 // ---- How often a track may be picked up again --------------------------------------------
 
 /** `same-client`: fresh URLs from the client it was on. `next-client`: leave that client. `give-up`: tell the listener. */

@@ -7,22 +7,22 @@ beforeEach(() => {
 });
 
 describe('audio-only playback settings', () => {
-  it('defaults Prefer Music Only on for fresh installs', async () => {
+  it('defaults to audio-only picture off without gating startup on the stubbed music-only lookup', async () => {
     const { usePlayer } = await import('./player');
-    expect(usePlayer.getState().preferMusicOnly).toBe(true);
+    const { useVideo } = await import('./video');
+    expect(useVideo.getState().videoOn).toBe(false);
+    expect(usePlayer.getState().preferMusicOnly).toBe(false);
   });
 
-  it('migrates existing installs from the old off default once, then keeps later explicit choices', async () => {
-    localStorage.setItem('dechord:player', JSON.stringify({ preferMusicOnly: false }));
+  it('keeps an explicit music-only choice across visits', async () => {
     const first = await import('./player');
-    expect(first.usePlayer.getState().preferMusicOnly).toBe(true);
-    first.usePlayer.getState().setPreferMusicOnly(false);
+    first.usePlayer.getState().setPreferMusicOnly(true);
     expect(JSON.parse(localStorage.getItem('dechord:player')!) as { preferMusicOnly: boolean }).toMatchObject({
-      preferMusicOnly: false,
+      preferMusicOnly: true,
     });
 
     vi.resetModules();
     const second = await import('./player');
-    expect(second.usePlayer.getState().preferMusicOnly).toBe(false);
+    expect(second.usePlayer.getState().preferMusicOnly).toBe(true);
   });
 });
