@@ -148,6 +148,7 @@ const youtube = {
   visitor: 0,
   asked: [] as string[],
   excluded: [] as string[],
+  cooled: [] as string[],
   resolve: null as null | ((client: Client, visitor: number) => void | Promise<void>),
 };
 const session = (n: number) => ({ visitor: n });
@@ -164,6 +165,7 @@ vi.mock('./resolver', () => ({
   CLIENT_ATTEMPTS: 4,
   CLIENT_ORDER: ['WEB', 'MWEB', 'VISIONOS', 'TV'],
   usesWebPo: (client: Client) => client === 'WEB' || client === 'MWEB',
+  coolClient: (client: Client, _why: string) => youtube.cooled.push(client),
   excludeClient: (_id: string, client: Client) => youtube.excluded.push(client),
   playerRequest: vi.fn(),
   UnplayableError: class extends Error {
@@ -241,7 +243,7 @@ beforeEach(() => {
   online = true;
   Object.defineProperty(navigator, 'onLine', { configurable: true, get: () => online });
   Object.assign(fake, { loads: [], loadHook: null, loadedAt: [], player: null });
-  Object.assign(youtube, { capped: [false], visitor: 0, asked: [], excluded: [], resolve: null });
+  Object.assign(youtube, { capped: [false], visitor: 0, asked: [], excluded: [], cooled: [], resolve: null });
   auth.signedIn = false;
 });
 
@@ -352,6 +354,8 @@ describe('a stream refused mid-track', () => {
     expect(recovered).toHaveBeenCalledTimes(1);
     expect(fake.loadedAt).toEqual([0, 70]);
     expect(audio.currentTime).toBe(70);
+    // The client's own stream died, so the next song does not start on it again.
+    expect(youtube.cooled).toEqual(['VISIONOS']);
   });
 
   it('does not replay the opening a few times when a cold stream is refused at 3-5s', async () => {

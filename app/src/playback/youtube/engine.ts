@@ -43,6 +43,7 @@ import { premiumRouteActive } from './premium';
 import {
   BotCheckError,
   CLIENT_ATTEMPTS,
+  coolClient,
   usesWebPo,
   excludeClient,
   playerRequest,
@@ -1545,6 +1546,9 @@ export class YouTubeEngine {
     const why = isCappedUrl(uriOf(error)) ? 'this visitor’s URLs stop after about a minute' : describe(error);
     // Media pipeline death (e.g. Shaka 3014/3016) can leave the element at 0s/readyState 0.
     // Reusing the same broken SABR/client path often loops; force a client move and keep lastKnownSec.
+    // The client's own stream is what died (not this track being refused), so the
+    // songs after this one must not start on it and die at the same second.
+    if (mediaDeath) coolClient(current.client, why, current.signed);
     this.recover(why, newVisitor, mediaDeath);
   }
 

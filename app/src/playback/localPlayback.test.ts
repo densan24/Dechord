@@ -93,6 +93,7 @@ vi.mock('./youtube/resolver', () => ({
   BotCheckError: class extends Error {},
   CLIENT_ATTEMPTS: 1,
   usesWebPo: () => false,
+  coolClient: vi.fn(),
   excludeClient: vi.fn(),
   playerRequest: vi.fn(),
   resolvePlayer: (...args: unknown[]) => mockResolvePlayer(...args),

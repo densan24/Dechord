@@ -142,6 +142,7 @@ class FakeAudio extends EventTarget {
 
 const asked: string[] = [];
 const excluded: string[] = [];
+const cooled: string[] = [];
 
 vi.mock('./innertube', () => ({
   getInnertube: async () => ({ visitor: 0 }),
@@ -153,6 +154,7 @@ vi.mock('./resolver', () => ({
   CLIENT_ATTEMPTS: 4,
   CLIENT_ORDER: ['WEB', 'MWEB', 'VISIONOS', 'TV'],
   usesWebPo: () => true,
+  coolClient: (client: string) => cooled.push(client),
   excludeClient: (_id: string, client: string) => excluded.push(client),
   playerRequest: vi.fn(),
   UnplayableError: class extends Error {
@@ -258,6 +260,7 @@ beforeEach(() => {
   Object.assign(fake, { loadedAt: [], player: null });
   asked.length = 0;
   excluded.length = 0;
+  cooled.length = 0;
 });
 
 afterEach(() => {
