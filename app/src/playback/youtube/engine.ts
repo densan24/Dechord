@@ -169,6 +169,9 @@ export class SupersededError extends Error {
 /** How long to wait before re-asking after the server sent no media (its backoffs measured 0-2s). */
 const RETRY_STREAMING_SECONDS = 2;
 
+/** A run of the same Shaka error within this long is one thing happening, logged once. */
+const SHAKA_ERROR_REPEAT_MS = 5000;
+
 /** Waiting longer than this for the first audio means the client's stream isn't going to start. */
 const FIRST_AUDIO_TIMEOUT_MS = 15_000;
 
@@ -217,6 +220,8 @@ export class YouTubeEngine {
   private segmentFailures = { count: 0, bufferedTo: 0 };
   /** Critical "Empty response with no redirect information" errors in a row with nothing new buffered. */
   private emptyResponses = { count: 0, bufferedTo: 0 };
+  /** The Shaka error just logged, and how many more of it arrived since. */
+  private shakaErrorRepeat: { code: number; atMs: number } | null = null;
   /** Ends the wait for a starting stream at once, for an error that settles it. */
   private failStart: ((error: unknown) => void) | null = null;
   /** The response the playing track streams from, when it has direct URLs; the video picture comes from it too. */
@@ -1517,11 +1522,16 @@ export class YouTubeEngine {
       }
       return;
     }
+    // A dead MSE pipeline fires the same error dozens of times a second (a
+    // Windows log, 2026-12-31: ~60 3014s in one burst). One line says what
+    // happened; a wall of repeats only buries the next thing that matters.
+    // Only the line is skipped: every error is still acted on below.
+    const repeat = this.shakaErrorRepeated(error.code);
     if (!refused && !gone && !mediaDeath) {
-      trackLog.d(line, current?.videoId ?? null);
+      if (!repeat) trackLog.d(line, current?.videoId ?? null);
       return;
     }
-    trackLog.w(`${line}; ${this.whereabouts()}`, current?.videoId ?? null);
+    if (!repeat) trackLog.w(`${line}; ${this.whereabouts()}`, current?.videoId ?? null);
     // SABR's refusals arrive marked recoverable, and nothing retried them: the
     // buffer ran out and the track sat silent. A refusal is one whatever its severity.
     if (!gone && !refused && error.severity !== shaka.util.Error.Severity.CRITICAL) return;
@@ -1536,15 +1546,27 @@ export class YouTubeEngine {
     this.recover(why, newVisitor, mediaDeath);
   }
 
+  /** True when this exact error code was already logged a moment ago (see [onShakaError]). */
+  private shakaErrorRepeated(code: number): boolean {
+    const now = Date.now();
+    const last = this.shakaErrorRepeat;
+    if (last && last.code === code && now - last.atMs < SHAKA_ERROR_REPEAT_MS) {
+      last.atMs = now;
+      return true;
+    }
+    this.shakaErrorRepeat = { code, atMs: now };
+    return false;
+  }
+
   /** A segment request failed in a way that may pass: ask again, slower each time, then with new URLs. */
   private onSegmentFailure(error: shaka.util.Error) {
-    // The SABR adapter's fatal empty response is handled by onShakaError; don't
-    // also count it as a passing segment failure or arm a stale retry timer.
+    // The SABR adapter's fatal (critical) empty response is handled by
+    // onShakaError; don't also count it as a passing segment failure or arm a
+    // stale retry timer. A recoverable empty answer is pacing until the
+    // adapter-branch count below says nothing has been buffered for a while.
     if (isEmptyResponse(error) || isRefusal(error) || failureKind(error) === 'gone') return;
-    // SABR paces delivery by answering with no media, which Shaka calls a
-    // failure; that is normal, so only the stall watchdog ends it. Addon
-    // streams keep their own rule (recoverAddon).
-    if (this.adapter || this.addonPlaying) {
+    // Addon streams keep their own rule (recoverAddon).
+    if (this.addonPlaying) {
       this.player?.retryStreaming(RETRY_STREAMING_SECONDS);
       return;
     }
@@ -1553,6 +1575,27 @@ export class YouTubeEngine {
     if (bufferedTo > failures.bufferedTo + 0.5 || bufferedTo < failures.bufferedTo - 0.5) failures.count = 0;
     failures.bufferedTo = bufferedTo;
     failures.count++;
+    // SABR paces delivery by answering with no media, which Shaka calls a
+    // failure; a little of that is normal (a Windows log, 2026-12-31: after
+    // picking a track up on MWEB over SABR, every request came back "Empty
+    // response with no redirect information" for eleven minutes, retried
+    // every 3.3 s and never once recovered — the track sat silent for good).
+    // Pacing ends with media arriving and the buffer growing, which resets the
+    // count; a run of them with nothing new buffered is a lost stream, and is
+    // picked up again like any other.
+    if (this.adapter) {
+      trackLog.w(
+        `SABR segment ${failures.count} in a row answered with nothing (${describe(error)}); ${this.whereabouts()}`,
+        this.current?.videoId ?? null,
+      );
+      if (failures.count > MAX_SEGMENT_RETRIES && !isOffline() && !this.loading) {
+        failures.count = 0;
+        this.recover(`SABR kept answering with nothing: ${describe(error)}`, false);
+        return;
+      }
+      this.player?.retryStreaming(RETRY_STREAMING_SECONDS);
+      return;
+    }
     const status = statusOf(error);
     const wait = retryDelaySec(failures.count, status, headerOf(error, 'retry-after'));
     trackLog.w(
