@@ -395,3 +395,31 @@ Two problems reported after PR #17 merged (`e34cb57`):
 **Android sign-in:** unchanged from §17 — blocked on Danny-owned Google Cloud project, persistent signing key and SHA-1 registration (`ANDROID_KEYSTORE_*` secrets, `scripts/android-key.sh`, `docs/google-sign-in.md`). UI diagnostics and error text can be improved in code; credentials/secrets cannot.
 
 **Next actions:** Arena/ChatGPT to review `opencode/audio-only-default` (`f5fb8aa` + 1002 empty-response fix + slow-start revert) and decide on merging; Danny to build/install a build containing these fixes and provide a fresh Debug log for the 59–60 s repro and slow start; then address autoplay variant filtering and sign-in config separately. Full app suite evidence for these fixes: `pnpm -C app test` → 115 files / 746 tests passed; `pnpm -r typecheck` → pass. Real Windows/Android/live-YouTube validation not yet performed.
+
+
+## 19. Danny's post-PR #31 Windows playback failure — 31 Dec 2026
+
+**Merge status:** PR #31 (SABR empty-response recovery + audio-only default) merged at `f80f8e65fb2701d2b3f591d60bff03b24ee1d0f6`; PR #32 (same-title re-upload filter for AutoPlay) merged at `9900d5152afe539cc5b2b345a738b5764b571cf0`. PR head CI was green for both. This merge status is not evidence of live playback correctness. PR #31's push-triggered main workflows were cancelled; PR #32's push-triggered Checks and Android passed, Windows desktop passed, and the aggregate Desktop workflow failed only in the out-of-scope macOS Package job.
+
+**Danny's Windows test of the PR #31 installer failed:** playback still jams. Treat the Windows 59–60 s issue as unresolved; do not call PR #31 a successful fix or close Issue #20.
+
+**New Debug excerpt — Calvin Harris, “Acceptable in the 80's” (`dOV5WXISM24`):**
+- `+43.022s`: signed-in WEB SABR began, first audio after 2.636 s.
+- `+49.267s`: Shaka 3016 at playhead 5.7 s, buffer 0.0 s, readyState 1.
+- `+49.268s`: PR #31's media-death recovery moved to the next client and excluded signed-in WEB.
+- `+49.964s`: signed-in MWEB SABR began and picked up at 5.7 s.
+- `+110.974s`: version scan log; Stats for Nerds still reports MWEB SABR, Opus 143 kbps.
+
+**Interpretation:** PR #31's 3016 recovery path is active, but signed-in client order is `WEB → MWEB → VISIONOS → TV` (`resolver.ts`, `SIGNED_ORDER`). WEB and MWEB are both WebPO/SABR clients. The observed WEB→MWEB handoff therefore does not leave the SABR family that later failed in the earlier log.
+
+**Not yet established by this excerpt:** it contains no later Shaka 1002 lines, no visible empty-response counter/threshold log, and no explicit final recovery/fatal event. It ends around the reported 0:59 point. We cannot determine from this excerpt alone whether the three-error predicate fired, whether the live 1002 error shape failed the exact predicate, or whether a different failure stopped playback.
+
+**Required next investigation (Windows first):**
+1. Capture the complete Debug log through and after the 0:59 failure, including the first Shaka error after MWEB starts.
+2. Add privacy-safe diagnostics for every candidate 1002: error code, severity, whether `data[0]` exactly matches the adapter message, buffered end, counter before/after, online status, and whether the threshold triggers. Do not log stream URLs, tokens or cookies.
+3. Verify that recovery after a dead MWEB stream excludes MWEB for this track and actually selects the next viable signed route; preserve playhead and age-restricted playback where possible. Do not simply force anonymous VISIONOS as a blanket workaround.
+4. Test the merged main build on Danny's Windows PC with several real songs past 90 seconds. CI/unit tests are necessary but not sufficient.
+
+**Separate full-screen regression:** the Audio selector and the full-screen layout still have inconsistent state inputs: `VideoQuality` reads persisted `videoOn`, while `FullScreenPlayer` derives `video` from `useHasVideo` and `theater` from `video && !showQueue`. Danny's screenshot shows the wrong full-screen presentation after installing PR #31. Track this separately in Issue #28; Audio mode must immediately render the audio-player layout and keep title, scrubber and transport visible in a Windows desktop viewport.
+
+**Issue records:** [Issue #20 post-merge playback failure and new trace](https://github.com/densan24/Dechord/issues/20#issuecomment-8254563861); [Issue #28 full-screen Audio/layout regression](https://github.com/densan24/Dechord/issues/28#issuecomment-8254501016).
