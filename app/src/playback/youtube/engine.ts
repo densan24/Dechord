@@ -1046,7 +1046,9 @@ export class YouTubeEngine {
     this.adapter = null;
     this.current = null;
     this.direct = null;
-    // The SABR adapter's dispose() unregisters Shaka's http(s) schemes; the addon's go through ours too.
+    // The addon's dechord-media:// needs a plugin of its own; http/https are
+    // registered at FALLBACK so the SABR dispatcher (PREFERRED, ShakaPlayerAdapter)
+    // keeps them for the decks that are streaming.
     for (const scheme of ['http', 'https', MEDIA_SCHEME]) {
       shaka.net.NetworkingEngine.registerScheme(scheme, shaka.net.HttpFetchPlugin.parse, shaka.net.NetworkingEngine.PluginPriority.FALLBACK);
     }
@@ -1326,8 +1328,8 @@ export class YouTubeEngine {
    * script while rendering the manifest.
    */
   private async directManifest({ videoId, client, info }: ResolvedPlayer): Promise<string> {
-    // The SABR adapter's dispose() unregisters Shaka's http(s) schemes
-    // outright; put Shaka's own fetch plugin back before a plain load.
+    // A FALLBACK plugin for what the SABR dispatcher does not claim; a plain
+    // manifest's requests are tagged by no session, so they land here.
     for (const scheme of ['http', 'https']) {
       shaka.net.NetworkingEngine.registerScheme(
         scheme,
@@ -1913,7 +1915,9 @@ export class YouTubeEngine {
     this.adapter?.dispose();
     this.adapter = null;
     if (hadAdapter) {
-      // SabrStreamingAdapter.dispose() unregisters Shaka's global http/https schemes; restore them so another deck never loses network transport.
+      // Shaka's scheme registry is the page's, and the SABR dispatcher owns
+      // http/https; this only makes sure a FALLBACK is there for anything the
+      // dispatcher does not claim (the addon scheme, a plain manifest).
       for (const scheme of ['http', 'https', MEDIA_SCHEME]) {
         shaka.net.NetworkingEngine.registerScheme(scheme, shaka.net.HttpFetchPlugin.parse, shaka.net.NetworkingEngine.PluginPriority.FALLBACK);
       }
