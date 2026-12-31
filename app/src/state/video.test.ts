@@ -1,9 +1,23 @@
 // @vitest-environment happy-dom
+import { act } from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
-import { claimVideoSurface, useVideo } from './video';
+import { claimVideoSurface, setVideoOn, useVideo } from './video';
 
 afterEach(() => {
-  useVideo.setState({ surfaces: 0, fullSurfaces: 0, videoId: null, heights: [], activeHeight: null });
+  localStorage.removeItem('dechord:video-on');
+  useVideo.setState({ surfaces: 0, fullSurfaces: 0, videoId: null, heights: [], activeHeight: null, videoOn: false });
+});
+
+describe('audio-only default', () => {
+  it('starts with the video picture off and remembers an explicit opt-in', () => {
+    expect(useVideo.getState().videoOn).toBe(false);
+    act(() => setVideoOn(true));
+    expect(useVideo.getState().videoOn).toBe(true);
+    expect(localStorage.getItem('dechord:video-on')).toBe('1');
+    act(() => setVideoOn(false));
+    expect(useVideo.getState().videoOn).toBe(false);
+    expect(localStorage.getItem('dechord:video-on')).toBe('0');
+  });
 });
 
 describe('video surface modes', () => {

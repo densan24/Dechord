@@ -178,6 +178,8 @@ interface PlayerState extends Settings {
 // ---- Settings, kept across visits ---------------------------------------------------
 
 const SETTINGS_KEY = 'dechord:player';
+/** One-time upgrade of installs saved when Prefer Music Only defaulted to off. */
+const AUDIO_ONLY_MIGRATION_KEY = 'dechord:audio-only-default-v1';
 const DEFAULT_SETTINGS: Settings = {
   shuffle: false,
   repeat: 'off',
@@ -189,13 +191,21 @@ const DEFAULT_SETTINGS: Settings = {
   automix: false,
   automixBars: 16,
   showNerdStats: false,
-  preferMusicOnly: false,
+  preferMusicOnly: true,
   syncSong: true,
 };
 
 function loadSettings(): Settings {
   try {
-    const saved = { ...DEFAULT_SETTINGS, ...(JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? '{}') as Partial<Settings>) };
+    const parsed = JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? '{}') as Partial<Settings>;
+    // Existing installs saved `preferMusicOnly: false` explicitly when it was
+    // the default. Give them the new audio-only default once; a later toggle
+    // is saved under the normal settings key and never overwritten again.
+    if (localStorage.getItem(AUDIO_ONLY_MIGRATION_KEY) !== '1') {
+      localStorage.setItem(AUDIO_ONLY_MIGRATION_KEY, '1');
+      parsed.preferMusicOnly = true;
+    }
+    const saved = { ...DEFAULT_SETTINGS, ...parsed };
     return { ...saved, speed: clampSpeed(saved.speed) };
   } catch {
     return DEFAULT_SETTINGS;
