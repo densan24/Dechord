@@ -93,7 +93,7 @@ describe('RecoveryBudget', () => {
 
 describe('StallWatchdog', () => {
   /** Feeds a sample a second; answers at which second it called a stall. */
-  function watch(seconds: number, sample: (s: number) => { positionSec: number; starved: boolean }) {
+  function watch(seconds: number, sample: (s: number) => { positionSec: number; playing: boolean }) {
     const dog = new StallWatchdog();
     const stalls: number[] = [];
     for (let s = 0; s <= seconds; s++) if (dog.look({ now: s * 1000, ...sample(s) })) stalls.push(s);
@@ -101,19 +101,21 @@ describe('StallWatchdog', () => {
   }
 
   it('calls a stall once nothing has moved for long enough', () => {
-    expect(watch(20, () => ({ positionSec: 31, starved: true }))).toEqual([STALL_MS / 1000]);
+    // The element may still claim it has data: a dead pipeline does exactly
+    // that while the playhead sits still.
+    expect(watch(20, () => ({ positionSec: 31, playing: true }))).toEqual([STALL_MS / 1000]);
   });
 
   it('is quiet while the track plays, is paused, or buffers for a moment', () => {
-    expect(watch(60, (s) => ({ positionSec: s, starved: false }))).toEqual([]);
-    expect(watch(60, () => ({ positionSec: 31, starved: false }))).toEqual([]);
-    expect(watch(60, (s) => ({ positionSec: 31, starved: s % 10 !== 0 }))).toEqual([]);
+    expect(watch(60, (s) => ({ positionSec: s, playing: true }))).toEqual([]);
+    expect(watch(60, () => ({ positionSec: 31, playing: false }))).toEqual([]);
+    expect(watch(60, (s) => ({ positionSec: 31, playing: s % 10 !== 0 }))).toEqual([]);
   });
 
   it('does not take a laptop waking up for a stall', () => {
     const dog = new StallWatchdog();
-    dog.look({ now: 0, positionSec: 31, starved: true });
-    dog.look({ now: 1000, positionSec: 31, starved: true });
-    expect(dog.look({ now: 3_600_000, positionSec: 31, starved: true })).toBe(false);
+    dog.look({ now: 0, positionSec: 31, playing: true });
+    dog.look({ now: 1000, positionSec: 31, playing: true });
+    expect(dog.look({ now: 3_600_000, positionSec: 31, playing: true })).toBe(false);
   });
 });

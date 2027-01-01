@@ -38,6 +38,57 @@ interface ShakaResponseArgs {
   arrayBuffer?: Uint8Array | ArrayBuffer;
 }
 
+type SchemePlugin = (
+  uri: string,
+  request: shaka.extern.Request,
+  requestType: shaka.net.NetworkingEngine.RequestType,
+  progressUpdated: shaka.extern.ProgressUpdated,
+  headersReceived: shaka.extern.HeadersReceived,
+  config: shaka.extern.SchemePluginConfig
+) => shaka.extern.IAbortableOperation<shaka.extern.Response>;
+
+/**
+ * Shaka keeps its scheme plugins in ONE map for the whole page, not per Player:
+ * `registerScheme` replaces the plugin for every Player and `unregisterScheme`
+ * removes it for every Player (shaka-player.compiled.js, `NetworkingEngine`:
+ * `function Yg(a,b,c){var e=$g.get(a);(!e||c>=e.priority)&&$g.set(a,...)}`).
+ *
+ * Dechord runs two decks at once — the one playing and the spare deck that
+ * prefetches the next track — and both stream over SABR, so registering
+ * http/https from inside the adapter let whichever attached last take the
+ * other deck's segment requests (parsed against the wrong SABR session) and
+ * let either dispose() take the scheme away from both. A Windows debug log
+ * (2026-12-31) shows it: the front song started on WEB SABR at 43.0s, the
+ * spare deck loaded the next track over SABR at 45.7s, and the front song died
+ * at 5.7s with Shaka 3016 at 49.3s. MWEB picked it up and then went silent for
+ * good.
+ *
+ * So the page gets one plugin, installed once, and it hands each request to the
+ * adapter whose SABR session marked it (see [claim]); anything no session
+ * marked is left to Shaka's own fetch plugin.
+ */
+const owners = new WeakMap<shaka.extern.Request, ShakaPlayerAdapter>();
+
+const dispatch: SchemePlugin = (uri, request, requestType, progressUpdated, headersReceived, config) => {
+  const owner = owners.get(request);
+  if (owner) return owner.parseRequest(uri, request, requestType, progressUpdated, headersReceived, config);
+  return shaka.net.HttpFetchPlugin.parse(uri, request, requestType, progressUpdated, headersReceived, config);
+};
+
+function installDispatcher(): void {
+  const networkingEngine = shaka.net.NetworkingEngine;
+
+  if (!shaka.net.HttpFetchPlugin.isSupported())
+    throw new Error('The Fetch API is not supported in this browser.');
+
+  // Idempotent: registering the same plugin again just replaces it with
+  // itself, and it outranks the FALLBACK registration the engine puts down for
+  // addon streams, whose requests [dispatch] hands on to Shaka's fetch plugin.
+  for (const scheme of ['http', 'https']) {
+    networkingEngine.registerScheme(scheme, dispatch, networkingEngine.PluginPriority.PREFERRED);
+  }
+}
+
 export class ShakaPlayerAdapter implements SabrPlayerAdapter {
   protected player: shaka.Player | null = null;
   private requestMetadataManager?: RequestMetadataManager;
@@ -56,21 +107,15 @@ export class ShakaPlayerAdapter implements SabrPlayerAdapter {
     this.requestMetadataManager = requestMetadataManager;
     this.cacheManager = cacheManager;
 
-    const networkingEngine = shaka.net.NetworkingEngine;
-    const schemes = [ 'http', 'https' ];
-
-    if (!shaka.net.HttpFetchPlugin.isSupported())
-      throw new Error('The Fetch API is not supported in this browser.');
-
-    schemes.forEach((scheme) => {
-      networkingEngine.registerScheme(
-        scheme, this.parseRequest.bind(this),
-        networkingEngine.PluginPriority.PREFERRED
-      );
-    });
+    installDispatcher();
   }
 
-  private parseRequest(
+  /** Marks [request] as this session's, for the one page-wide scheme plugin. */
+  private claim(request: shaka.extern.Request): void {
+    owners.set(request, this);
+  }
+
+  public parseRequest(
     uri: string,
     request: shaka.extern.Request,
     requestType: shaka.net.NetworkingEngine.RequestType,
@@ -411,6 +456,10 @@ export class ShakaPlayerAdapter implements SabrPlayerAdapter {
     this.requestFilter = async (type, request, context) => {
       if (type !== shaka.net.NetworkingEngine.RequestType.SEGMENT || !isGoogleVideoURL(request.uris[0]!)) return;
 
+      // This request is this session's: the page-wide scheme plugin must hand
+      // it back to the adapter whose SABR session made it (see [installDispatcher]).
+      this.claim(request);
+
       const modifiedRequest = await interceptor({
         headers: request.headers,
         url: request.uris[0]!,
@@ -496,9 +545,8 @@ export class ShakaPlayerAdapter implements SabrPlayerAdapter {
         networkingEngine.unregisterResponseFilter(this.responseFilter);
       }
 
-      shaka.net.NetworkingEngine.unregisterScheme('http');
-      shaka.net.NetworkingEngine.unregisterScheme('https');
-
+      // The schemes are the page's, not this adapter's: unregistering them here
+      // took http/https away from the deck that was still playing.
       this.requestFilter = undefined;
       this.responseFilter = undefined;
       this.player = null;

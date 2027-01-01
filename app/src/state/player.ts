@@ -977,6 +977,7 @@ export const usePlayer = create<PlayerState>()((set, get) => ({
     if (remoteHooks?.playTracks(tracks, startIndex)) return;
     radioRestore = null;
     radioToken++;
+    autoplaySeed = null;
     const { queue, index, shuffle } = get();
     const built = buildContextQueue(queue, index, tracks, startIndex, source);
     if (shuffle) {
@@ -1031,6 +1032,7 @@ export const usePlayer = create<PlayerState>()((set, get) => ({
     if (remoteHooks?.playTracks([track], 0)) return;
     radioRestore = null;
     radioToken++;
+    autoplaySeed = null;
     const { queue, index } = get();
     canonical = null;
     set({ queue: buildOneOffQueue(queue, index, track, source), radioActive: false });
@@ -1066,6 +1068,7 @@ export const usePlayer = create<PlayerState>()((set, get) => ({
         candidates,
         RADIO_LENGTH,
         seedIsVideo && !musicOnlyActive(),
+        track,
       );
       set({ queue: [...now.queue, ...extra.map((t) => asEntry(t, 'context', source))] });
       exhaustedSeeds.delete(track.videoId);
@@ -1912,6 +1915,7 @@ function refillAutoplay(force = false, anySeed = false): Promise<void> {
         needed,
         // Music-only stations stay on catalogue cuts even when a video seeded them.
         seedIsVideo && !musicOnlyActive(),
+        seed,
       );
       if (!extra.length) {
         exhaustedSeeds.add(seed.videoId);

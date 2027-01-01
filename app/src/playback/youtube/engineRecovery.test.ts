@@ -148,6 +148,7 @@ const youtube = {
   visitor: 0,
   asked: [] as string[],
   excluded: [] as string[],
+  cooled: [] as string[],
   resolve: null as null | ((client: Client, visitor: number) => void | Promise<void>),
 };
 const session = (n: number) => ({ visitor: n });
@@ -164,6 +165,7 @@ vi.mock('./resolver', () => ({
   CLIENT_ATTEMPTS: 4,
   CLIENT_ORDER: ['WEB', 'MWEB', 'VISIONOS', 'TV'],
   usesWebPo: (client: Client) => client === 'WEB' || client === 'MWEB',
+  coolClient: (client: Client, _why: string) => youtube.cooled.push(client),
   excludeClient: (_id: string, client: Client) => youtube.excluded.push(client),
   playerRequest: vi.fn(),
   UnplayableError: class extends Error {
@@ -241,7 +243,7 @@ beforeEach(() => {
   online = true;
   Object.defineProperty(navigator, 'onLine', { configurable: true, get: () => online });
   Object.assign(fake, { loads: [], loadHook: null, loadedAt: [], player: null });
-  Object.assign(youtube, { capped: [false], visitor: 0, asked: [], excluded: [], resolve: null });
+  Object.assign(youtube, { capped: [false], visitor: 0, asked: [], excluded: [], cooled: [], resolve: null });
   auth.signedIn = false;
 });
 
@@ -352,6 +354,8 @@ describe('a stream refused mid-track', () => {
     expect(recovered).toHaveBeenCalledTimes(1);
     expect(fake.loadedAt).toEqual([0, 70]);
     expect(audio.currentTime).toBe(70);
+    // The client's own stream died, so the next song does not start on it again.
+    expect(youtube.cooled).toEqual(['VISIONOS']);
   });
 
   it('does not replay the opening a few times when a cold stream is refused at 3-5s', async () => {
@@ -381,11 +385,13 @@ describe('a stream refused mid-track', () => {
     await listen(audio, 2);
     fake.player!.emitError(http(403));
     await settle();
-    await vi.advanceTimersByTimeAsync(40_000);
+    // Listening to it, as a listener would: the replay from 0 plays on, and a
+    // playhead that does move is not the silence the watchdog watches for.
+    await listen(audio, 40);
     expect(fatal).not.toHaveBeenCalled();
     expect(recovered).toHaveBeenCalled();
     expect(fake.loadedAt.at(-1)).toBe(0);
-    expect(audio).toMatchObject({ currentTime: 0, paused: false });
+    expect(audio.paused).toBe(false);
   });
 
   it('tries the cold restart only once when the track cannot play at all', async () => {
@@ -520,6 +526,9 @@ describe('critical empty responses with no HTTP status', () => {
     expect(recovered).toHaveBeenCalledTimes(1);
     expect(fatal).not.toHaveBeenCalled();
     expect(youtube.excluded).toEqual(['VISIONOS']);
+    // The threshold established this client's stream is dead, so the next
+    // song does not lead with it again either (see resolver.ts).
+    expect(youtube.cooled).toEqual(['VISIONOS']);
     expect(fake.loadedAt).toEqual([0, 20]);
     expect(audio).toMatchObject({ currentTime: 20, paused: false });
   });
@@ -535,6 +544,9 @@ describe('critical empty responses with no HTTP status', () => {
     const track = await loading;
     expect(track.client).toBe('WEB');
     expect(youtube.asked).toEqual(['song:VISIONOS@0', 'song:WEB@0']);
+    // A starting stream that only ever answered empty is dead for the songs
+    // after this one too, not just skipped here.
+    expect(youtube.cooled).toEqual(['VISIONOS']);
   });
 
   it('still tolerates a single passing empty response', async () => {
@@ -544,6 +556,10 @@ describe('critical empty responses with no HTTP status', () => {
     await settle();
     expect(recovered).not.toHaveBeenCalled();
     expect(youtube.asked).toHaveLength(1);
+    // Below the threshold this is passing turbulence, not a dead stream:
+    // no exclusion and no cross-track cooldown.
+    expect(youtube.excluded).toEqual([]);
+    expect(youtube.cooled).toEqual([]);
   });
 
   it('delivered through both Shaka error paths leaves no stale segment retry behind', async () => {
@@ -554,6 +570,8 @@ describe('critical empty responses with no HTTP status', () => {
     await settle();
     expect(recovered).toHaveBeenCalledTimes(1);
     expect(youtube.excluded).toEqual(['VISIONOS']);
+    // Both Shaka paths saw the same empties: counted (and cooled) once.
+    expect(youtube.cooled).toEqual(['VISIONOS']);
     await vi.advanceTimersByTimeAsync(3000);
     expect(shaka.retryStreaming).not.toHaveBeenCalled();
   });
@@ -567,6 +585,7 @@ describe('critical empty responses with no HTTP status', () => {
     await vi.advanceTimersByTimeAsync(20_000);
     expect(recovered).not.toHaveBeenCalled();
     expect(youtube.excluded).toEqual([]);
+    expect(youtube.cooled).toEqual([]);
   });
 });
 
