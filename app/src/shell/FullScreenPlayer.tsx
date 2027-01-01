@@ -840,7 +840,7 @@ export function FullScreenPlayer() {
         ref={rootRef}
         // Over everything but menus and dialogs, which portal above it. The on-dark colours come from tokens.css (data-full-screen).
         // --art, the artwork's side: Apple's 461px at 1440px wide, and never taller than the screen leaves room for.
-        className={`fixed inset-0 z-[calc(var(--z-contextual-menus)-2)] isolate overflow-hidden text-primary [contain:strict] [transform:translate3d(0,0,0)] max-md:[--art:min(84vw,calc(100dvh-330px-var(--extra-rows)),420px)] ${isClosing ? ' pointer-events-none' : ''}${theater && playing && idle ? ' cursor-none' : ''}`}
+        className={`fixed inset-0 z-[calc(var(--z-contextual-menus)-2)] isolate overflow-hidden text-primary [contain:strict] [transform:translate3d(0,0,0)] max-md:[--art:min(84vw,calc(100dvh-400px-var(--extra-rows)),420px)] ${isClosing ? ' pointer-events-none' : ''}${theater && playing && idle ? ' cursor-none' : ''}`}
         style={
           {
             // --art, the artwork's side: Apple's 461px at 1440px wide, never
@@ -848,7 +848,7 @@ export function FullScreenPlayer() {
             // it by the short side instead, or the desktop subtraction leaves
             // it only a few pixels.
             '--art': artSize({ phoneLandscape }),
-            '--extra-rows': `${(lyricPreview ? 36 : 0) + (volumeRow ? 52 : 0)}px`,
+            '--extra-rows': `${(lyricPreview ? 44 : 0) + (volumeRow ? 52 : 0)}px`,
           } as React.CSSProperties
         }
         role="dialog"

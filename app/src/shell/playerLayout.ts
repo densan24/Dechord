@@ -37,9 +37,16 @@ interface PlayerParts {
   phoneLandscape: boolean;
 }
 
-/** The artwork's side, set on the player root as `--art`. */
+/**
+ * The artwork's side, set on the player root as `--art`. The height term
+ * reserves room for everything under the artwork in the column — the grid's
+ * py-16 (128px), the title/artist block and its margins (~110px), the seek
+ * line (~52px), the transport row (~68px) and slack for the nerd-stats row.
+ * Under-reserving clips the transport (and the lyric preview) below the
+ * fold at shorter window heights.
+ */
 export function artSize({ phoneLandscape }: Pick<PlayerParts, 'phoneLandscape'>): string {
-  return phoneLandscape ? LANDSCAPE_ART : 'min(32vw,calc(100dvh-330px-var(--extra-rows)),720px)';
+  return phoneLandscape ? LANDSCAPE_ART : 'min(32vw,calc(100dvh-400px-var(--extra-rows)),720px)';
 }
 
 /**

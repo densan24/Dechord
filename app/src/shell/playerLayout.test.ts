@@ -53,6 +53,10 @@ describe('the landscape phone deck', () => {
   it('bounds the artwork by the short side and puts the controls beside it', () => {
     expect(artSize({ phoneLandscape: true })).toBe(LANDSCAPE_ART);
     expect(artSize({ phoneLandscape: false })).toContain('100dvh');
+    // The reserve covers the grid padding, title block, seek line and transport
+    // under the artwork: under-reserving pushed them below the fold (the lyric
+    // preview clipped at the window's bottom edge, transport unreachable).
+    expect(artSize({ phoneLandscape: false })).toContain('100dvh-400px');
     const section = playerColumnClass({ theater: false, column: false, phoneLandscape: true });
     expect(section).toContain('flex-row');
     expect(section).toContain('self-stretch');
