@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { config } from '@/config';
 import { clientsFor, coolClient, excludeClient, onSessionChanged, DEBUG_CLIENTS_KEY } from './resolver';
 
@@ -83,5 +83,65 @@ describe('a client that just died in the media pipeline', () => {
     coolClient('WEB', 'Shaka 3014', true);
     onSessionChanged();
     expect(clientsFor('after-sign-in', true)).toEqual(['WEB', 'MWEB', 'VISIONOS', 'TV']);
+  });
+});
+
+/**
+ * The other Windows shape (PR #31's thresholded 1002 recovery, integrated
+ * with the cooldown above): WEB dies, MWEB recovers the song, and then
+ * MWEB's own SABR session starts answering every request with a fatal empty
+ * response. Per-track exclusion alone forgot that by the next song too.
+ */
+describe('a client whose stream answered empty until the engine gave up on it', () => {
+  it('is not asked first for the next signed-in track, but stays as the fallback', () => {
+    coolClient('MWEB', 'empty responses from this stream', true);
+    expect(clientsFor('next-track', true)).toEqual(['WEB', 'VISIONOS', 'TV', 'MWEB']);
+  });
+
+  it('leaves the anonymous walk alone, which the signed-in one does not speak for', () => {
+    coolClient('MWEB', 'empty responses from this stream', true);
+    expect(clientsFor('anon-track')).toEqual(['WEB', 'MWEB', 'VISIONOS', 'TV']);
+  });
+
+  it('is asked first again once the cooldown expires (ten minutes)', () => {
+    let now = Date.now();
+    const spy = vi.spyOn(Date, 'now').mockImplementation(() => now);
+    try {
+      coolClient('WEB', 'empty responses from this stream', true);
+      expect(clientsFor('cooled-track', true)).toEqual(['MWEB', 'VISIONOS', 'TV', 'WEB']);
+      // Just past the ten minutes a cooled client sits out.
+      now += 10 * 60_000 + 1;
+      expect(clientsFor('expired-track', true)).toEqual(['WEB', 'MWEB', 'VISIONOS', 'TV']);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it('a repeated report of the same death refreshes the sit-out without re-logging it', () => {
+    let now = Date.now();
+    const clock = vi.spyOn(Date, 'now').mockImplementation(() => now);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const died = () => warn.mock.calls.filter((call) => String(call[0]).includes('stream died')).length;
+    try {
+      coolClient('WEB', 'Shaka 3014', true);
+      expect(died()).toBe(1);
+      // Nine minutes on, the same death reported again (a deferred recovery):
+      // the sit-out refreshes, but the log does not repeat itself.
+      now += 9 * 60_000;
+      coolClient('WEB', 'Shaka 3014', true);
+      expect(died()).toBe(1);
+      // Eleven minutes after the first report, two after the second: still out.
+      now += 2 * 60_000;
+      expect(clientsFor('still-cooled-track', true)).toEqual(['MWEB', 'VISIONOS', 'TV', 'WEB']);
+      // Ten minutes after the refresh it is asked first again, and a new
+      // death then is a new log line.
+      now += 8 * 60_000 + 1;
+      expect(clientsFor('expired-again-track', true)).toEqual(['WEB', 'MWEB', 'VISIONOS', 'TV']);
+      coolClient('WEB', 'Shaka 3014', true);
+      expect(died()).toBe(2);
+    } finally {
+      clock.mockRestore();
+      warn.mockRestore();
+    }
   });
 });

@@ -1520,6 +1520,15 @@ export class YouTubeEngine {
         failures.count = 0;
         const why = 'empty responses from this stream';
         trackLog.w(`${line}; ${why}; ${this.whereabouts()}`, current?.videoId ?? null);
+        // The threshold establishes this client's stream is dead (fatal empty
+        // answers, nothing new buffered), which is about the client, not this
+        // track — the same verdict as a media death below. Cool it cross-track
+        // so a following song does not lead with the client that just went
+        // silent (the Windows shape: WEB dies, MWEB recovers the song, then
+        // MWEB itself starts answering nothing). Ordinary SABR pacing never
+        // reaches this branch: it is recoverable, counted in onSegmentFailure,
+        // and a single critical empty is tolerated above.
+        if (current) coolClient(current.client, why, current.signed);
         if (this.loading) return this.failStart?.(new Error(why));
         if (current) return this.recover(why, false, true);
       }
@@ -1588,7 +1597,10 @@ export class YouTubeEngine {
     // every 3.3 s and never once recovered — the track sat silent for good).
     // Pacing ends with media arriving and the buffer growing, which resets the
     // count; a run of them with nothing new buffered is a lost stream, and is
-    // picked up again like any other.
+    // picked up again like any other. Deliberately not cooled here: this
+    // recovery may be same-client fresh URLs, so it does not establish that
+    // the client itself is dead — only the fatal-empty threshold above (and
+    // media deaths) do that.
     if (this.adapter) {
       trackLog.w(
         `SABR segment ${failures.count} in a row answered with nothing (${describe(error)}); ${this.whereabouts()}`,

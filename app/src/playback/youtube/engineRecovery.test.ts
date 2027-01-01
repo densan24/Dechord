@@ -526,6 +526,9 @@ describe('critical empty responses with no HTTP status', () => {
     expect(recovered).toHaveBeenCalledTimes(1);
     expect(fatal).not.toHaveBeenCalled();
     expect(youtube.excluded).toEqual(['VISIONOS']);
+    // The threshold established this client's stream is dead, so the next
+    // song does not lead with it again either (see resolver.ts).
+    expect(youtube.cooled).toEqual(['VISIONOS']);
     expect(fake.loadedAt).toEqual([0, 20]);
     expect(audio).toMatchObject({ currentTime: 20, paused: false });
   });
@@ -541,6 +544,9 @@ describe('critical empty responses with no HTTP status', () => {
     const track = await loading;
     expect(track.client).toBe('WEB');
     expect(youtube.asked).toEqual(['song:VISIONOS@0', 'song:WEB@0']);
+    // A starting stream that only ever answered empty is dead for the songs
+    // after this one too, not just skipped here.
+    expect(youtube.cooled).toEqual(['VISIONOS']);
   });
 
   it('still tolerates a single passing empty response', async () => {
@@ -550,6 +556,10 @@ describe('critical empty responses with no HTTP status', () => {
     await settle();
     expect(recovered).not.toHaveBeenCalled();
     expect(youtube.asked).toHaveLength(1);
+    // Below the threshold this is passing turbulence, not a dead stream:
+    // no exclusion and no cross-track cooldown.
+    expect(youtube.excluded).toEqual([]);
+    expect(youtube.cooled).toEqual([]);
   });
 
   it('delivered through both Shaka error paths leaves no stale segment retry behind', async () => {
@@ -560,6 +570,8 @@ describe('critical empty responses with no HTTP status', () => {
     await settle();
     expect(recovered).toHaveBeenCalledTimes(1);
     expect(youtube.excluded).toEqual(['VISIONOS']);
+    // Both Shaka paths saw the same empties: counted (and cooled) once.
+    expect(youtube.cooled).toEqual(['VISIONOS']);
     await vi.advanceTimersByTimeAsync(3000);
     expect(shaka.retryStreaming).not.toHaveBeenCalled();
   });
@@ -573,6 +585,7 @@ describe('critical empty responses with no HTTP status', () => {
     await vi.advanceTimersByTimeAsync(20_000);
     expect(recovered).not.toHaveBeenCalled();
     expect(youtube.excluded).toEqual([]);
+    expect(youtube.cooled).toEqual([]);
   });
 });
 

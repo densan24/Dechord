@@ -329,6 +329,9 @@ describe('a SABR stream that keeps answering with nothing', () => {
     // retry the same dead SABR session until the end of time.
     expect(asked.length).toBeGreaterThan(1);
     expect(fatal).not.toHaveBeenCalled();
+    // The fatal-empty threshold established WEB's stream was dead, so it is
+    // cooled for the songs after this one too.
+    expect(cooled).toContain('WEB');
   });
 
   it('leaves the client whose SABR session answered nothing, instead of asking it again first', async () => {
@@ -357,5 +360,46 @@ describe('a SABR stream that keeps answering with nothing', () => {
     expect(asked.length).toBeGreaterThan(0);
     expect(asked[0]).not.toMatch(/^song:MWEB@/);
     expect(excluded).toContain('MWEB');
+    // And it is cooled cross-track: the Windows shape this closes is WEB
+    // dying first, MWEB recovering the song, then MWEB itself answering
+    // nothing — the next song must not lead with MWEB again.
+    expect(cooled).toContain('MWEB');
+  });
+});
+
+/**
+ * Ordinary SABR pacing must not be mistaken for a dead stream: the adapter
+ * answers some segment requests with no media while it paces delivery, and
+ * Shaka surfaces those as recoverable failures. They are retried. Only the
+ * fatal pattern — critical empties in a row with nothing new buffered —
+ * cools the client.
+ */
+describe('SABR pacing', () => {
+  /** A recoverable empty answer, as the adapter's pacing reaches the engine. */
+  const pacingEmpty = () => new fake.ShakaError(1, 1, 1002, 'Empty response with no redirect information', { info: {} });
+
+  it('is retried without cooling the client', async () => {
+    const audio = new FakeAudio();
+    const engine = new YouTubeEngine(audio as unknown as HTMLAudioElement);
+    await engine.load('song');
+    const shaka = fake.player!;
+    expect(asked).toEqual(['song:WEB@0']);
+    for (let i = 0; i < 3; i++) shaka.failSegment(pacingEmpty());
+    expect(shaka.retryStreaming).toHaveBeenCalledTimes(3);
+    expect(asked).toEqual(['song:WEB@0']);
+    expect(excluded).toEqual([]);
+    expect(cooled).toEqual([]);
+  });
+
+  it('two critical empties do not cool the client either', async () => {
+    const audio = new FakeAudio();
+    const engine = new YouTubeEngine(audio as unknown as HTMLAudioElement);
+    await engine.load('song');
+    const shaka = fake.player!;
+    shaka.emitError(emptyResponse());
+    shaka.emitError(emptyResponse());
+    expect(asked).toEqual(['song:WEB@0']);
+    expect(excluded).toEqual([]);
+    expect(cooled).toEqual([]);
   });
 });

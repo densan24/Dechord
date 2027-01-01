@@ -111,9 +111,11 @@ function hasCappedAudio(client: PlayerClientName, info: YT.VideoInfo): boolean {
 const unplayable = new Map<string, { reason: string; at: number; ageGated: boolean }>();
 const excluded = new Map<string, Map<PlayerClientName, number>>();
 /**
- * Clients that just died in the media pipeline (Shaka 3014/3016: MSE refused
- * an append) rather than being refused at the player request. That is about
- * the client's stream, not the track, so it outlasts the track: a Windows log
+ * Clients whose own stream just died — in the media pipeline (Shaka
+ * 3014/3016: MSE refused an append), or by answering fatal empty responses
+ * (Shaka 1002) until the engine's threshold established the stream was dead
+ * — rather than being refused at the player request. That is about the
+ * client's stream, not the track, so it outlasts the track: a Windows log
  * (2026-12-31) died at 5.6 s on signed-in WEB four songs in a row, each time
  * picked up by signed-in MWEB, because "skip it for this track" forgot it by
  * the next song. Kept per identity, as [excluded] is.
@@ -158,20 +160,29 @@ export function excludeClient(videoId: string, client: PlayerClientName, why: st
 }
 
 /**
- * Records that [client]'s own stream died in the media pipeline — not that the
- * track was refused — so the walks for the songs after it do not start there
- * and die at the same second. [signed] because the signed-in and anonymous
- * walks are answered quite differently (StreamResolver.onSessionChanged).
+ * Records that [client]'s own stream died (a media death, or a thresholded
+ * run of fatal empty responses) — not that the track was refused, and not
+ * ordinary SABR pacing — so the walks for the songs after it do not start
+ * there and die at the same second. [signed] because the signed-in and
+ * anonymous walks are answered quite differently (StreamResolver.onSessionChanged).
  */
 export function coolClient(client: PlayerClientName, why: string, signed = false) {
-  trackLog.w(`${client}${signed ? ' (signed in)' : ''} stream died (${why}); not leading with it for 10 minutes`);
   const identity = identityOf(signed);
   let entries = cooled.get(identity);
   if (!entries) {
     entries = new Map();
     cooled.set(identity, entries);
   }
-  entries.set(client, Date.now() + COOLDOWN_MS);
+  const now = Date.now();
+  // A dying pipeline reports the same death over and over (and a deferred
+  // recovery can report it again when the buffer runs out): refresh the
+  // sit-out silently instead of logging the same death every time.
+  if ((entries.get(client) ?? 0) > now) {
+    entries.set(client, now + COOLDOWN_MS);
+    return;
+  }
+  trackLog.w(`${client}${signed ? ' (signed in)' : ''} stream died (${why}); not leading with it for 10 minutes`);
+  entries.set(client, now + COOLDOWN_MS);
 }
 
 /** Clients sitting out for this identity right now. */
