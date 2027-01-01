@@ -1,6 +1,7 @@
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useEffect } from 'react';
 import type { DetectedExtension, SpotifyAuthState } from '@dechord/shared/bridge';
+import { config } from '@/config';
 import { queryClient } from '@/lib/queryClient';
 import { extensionQueryKey, useExtension } from './useExtension';
 
@@ -41,7 +42,11 @@ export type SpotifyAuthStatus = { state: 'checking' } | { state: 'unavailable' }
 
 export function useSpotifyAuth(): SpotifyAuthStatus {
   const extension = useExtension();
-  const present = extension.state === 'present' ? extension.extension : null;
+  // On the phone useExtension always reports missing (no extension can exist
+  // in a WebView), but the shell seeds its own Spotify bridge where the
+  // extension is looked for (spotify/nativeBridge.ts); that seed is the
+  // presence here.
+  const present = extension.state === 'present' ? extension.extension : config.native ? detected() : null;
   const enabled = supported(present);
   const query = useQuery({
     queryKey: spotifyAuthQueryKey,

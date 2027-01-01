@@ -1,6 +1,7 @@
 import type { DiscordPresenceOptions } from '@dechord/shared/bridge';
 import { Clapperboard, Image, Sparkles } from 'lucide-react';
 import type { ReactNode } from 'react';
+import { config } from '@/config';
 import { APPLE_ORIGINS, useAppleAccess } from '@/data/apple/artistArt';
 import { useAppleSettings } from '@/data/apple/motionArt';
 import { useHostAccess } from '@/extension/useHostAccess';
@@ -106,7 +107,7 @@ function spotifyText(auth: SpotifyAuthStatus): string {
   if (auth.state === 'checking') return 'Checking…';
   if (auth.state === 'unavailable') return 'Not available in this version yet';
   const { browserSignedIn, connected, signedIn, user } = auth.auth;
-  if (!browserSignedIn) return 'Not signed in in this browser';
+  if (!browserSignedIn) return config.native ? 'Not signed in to Spotify' : 'Not signed in in this browser';
   if (!connected) return 'Disconnected';
   return signedIn ? `Signed in as ${user?.name ?? 'your account'}` : 'Couldn’t read your account';
 }
