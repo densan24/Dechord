@@ -32,9 +32,11 @@ import { useUi } from '@/state/ui';
 import { desktop } from '@/desktop';
 import { useHasVideo } from '@/state/video';
 import { useLyrics } from '@/lyrics/useLyrics';
+import { useCanvas } from '@/data/spotify/canvas';
 import { Credits, PageLink, pageLink } from './Lcd';
 import { LyricPreview } from './LyricPreview';
 import { LyricsPanel, preloadLyricFont } from './LyricsPanel';
+import { FullScreenCanvas } from './FullScreenCanvas';
 import { MeshBackdrop } from './MeshBackdrop';
 import { MixingLabel } from './MixingLabel';
 import { albumPageFor } from './nowPlayingLinks';
@@ -400,6 +402,9 @@ export function FullScreenPlayer() {
   // A tablet (or a desktop window) is wide enough for the full two-column deck.
   const widePlayer = useMediaQuery(WIDE_PLAYER_QUERY);
   const lyricPreview = useLyricsSettings((s) => s.preview);
+  // Spotify Canvas behind the whole player (its phone app's Now Playing), when
+  // signed in and allowed; the lyrics panel's own backdrop is the side panel's.
+  const canvasUrl = useCanvas();
   // As BitChord does: reading along shouldn't need a tap to keep the screen awake.
   useKeepScreenOn(panel === 'lyrics' && fullScreenPhase === 'open');
   // Swipe the artwork to skip, as on the mini player.
@@ -868,6 +873,8 @@ export function FullScreenPlayer() {
         paused={isClosing}
         variant={fullScreenTheme}
       />
+      {/* The track's Canvas loop over the mesh, until the video itself takes the screen. */}
+      {canvasUrl && settled && !theater && !isClosing && <FullScreenCanvas url={canvasUrl} />}
       {theater && (
         <div className="pointer-events-none absolute inset-0 animate-fade-in bg-black">
           <VideoSurface fit="contain" className="size-full" />
