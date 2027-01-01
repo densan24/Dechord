@@ -10,6 +10,7 @@
 import { create } from 'zustand';
 import { config } from '@/config';
 import { queryClient } from '@/lib/queryClient';
+import { withTimeout } from '@/lib/withTimeout';
 import { nativeCall } from '@/shell/native';
 
 const PLUGIN = 'GoogleAccount';
@@ -157,14 +158,21 @@ export class GoogleError extends Error {
   }
 }
 
+/** How long one Data API ask may take. The plugin bounds its own socket, but its silent authorization has no bound of its own: unbounded waits left the account playlist page loading forever. */
+const DATA_API_TIMEOUT_MS = 30_000;
+const DATA_API_TIMED_OUT = `the phone did not answer within ${DATA_API_TIMEOUT_MS / 1000}s`;
+
 /** Reads one YouTube Data API resource as the account. */
 export async function youtubeGet<T>(resource: string, params: Record<string, string>): Promise<T> {
   const url = `https://www.googleapis.com/youtube/v3/${resource}?${new URLSearchParams(params)}`;
   let answer: { status: number; body: string } | null;
   try {
-    answer = await nativeCall<{ status: number; body: string }>(PLUGIN, 'get', { url });
+    const pending = nativeCall<{ status: number; body: string }>(PLUGIN, 'get', { url });
+    // A timed-out ask reads as OFFLINE (retryable, and honest about what to
+    // do next); the phone's late answer, if it ever comes, lands nowhere.
+    answer = pending === null ? null : await withTimeout(pending, DATA_API_TIMEOUT_MS, DATA_API_TIMED_OUT);
   } catch (error) {
-    const problem = problemOf(error);
+    const problem = error instanceof Error && error.message === DATA_API_TIMED_OUT ? 'OFFLINE' : problemOf(error);
     if (problem === 'SIGN_IN_NEEDED' && useGoogle.getState().account) useGoogle.setState({ status: 'expired' });
     throw new GoogleError(problem, PROBLEM_TEXT[problem]);
   }

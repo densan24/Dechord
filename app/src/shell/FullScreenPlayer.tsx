@@ -23,7 +23,7 @@ import { useTrackMotion } from '@/data/apple/motionArt';
 import { config } from '@/config';
 import { highestArtwork, isVideoThumbnail, sizedArtwork } from '@/lib/artwork';
 import { PHONE_QUERY, useMediaQuery } from '@/lib/useMediaQuery';
-import { LANDSCAPE_QUERY, WIDE_PLAYER_QUERY, artSize, playerColumnClass, playerControlsClass, playerGridClass } from './playerLayout';
+import { LANDSCAPE_QUERY, PHONE_PORTRAIT_QUERY, WIDE_PLAYER_QUERY, artSize, playerColumnClass, playerControlsClass, playerGridClass } from './playerLayout';
 import { useDownloads } from '@/playback/downloadedStore';
 import { usePlayer } from '@/state/player';
 import { selectHasNext } from '@/state/selectHasNext';
@@ -399,6 +399,8 @@ export function FullScreenPlayer() {
   const volumeRow = useMediaQuery(PHONE_QUERY) || config.native;
   // A phone on its side is short and wide: the deck gets a compact two-column layout.
   const phoneLandscape = useMediaQuery(LANDSCAPE_QUERY);
+  // A phone held upright: its own artwork width, not the desktop's.
+  const phonePortrait = useMediaQuery(PHONE_PORTRAIT_QUERY);
   // A tablet (or a desktop window) is wide enough for the full two-column deck.
   const widePlayer = useMediaQuery(WIDE_PLAYER_QUERY);
   const lyricPreview = useLyricsSettings((s) => s.preview);
@@ -863,15 +865,18 @@ export function FullScreenPlayer() {
       <div
         ref={rootRef}
         // Over everything but menus and dialogs, which portal above it. The on-dark colours come from tokens.css (data-full-screen).
-        // --art, the artwork's side: Apple's 461px at 1440px wide, and never taller than the screen leaves room for.
-        className={`fixed inset-0 z-[calc(var(--z-contextual-menus)-2)] isolate overflow-hidden text-primary [contain:strict] [transform:translate3d(0,0,0)] max-md:[--art:min(84vw,calc(100dvh_-_400px_-_var(--extra-rows)),420px)] ${isClosing ? ' pointer-events-none' : ''}${theater && playing && idle ? ' cursor-none' : ''}`}
+        // --art (set inline below, the one definition): the artwork's side —
+        // Apple's 461px at 1440px wide on desktop, the phone's width held
+        // upright, bounded by the short side held sideways; never taller
+        // than the screen leaves room for.
+        className={`fixed inset-0 z-[calc(var(--z-contextual-menus)-2)] isolate overflow-hidden text-primary [contain:strict] [transform:translate3d(0,0,0)] ${isClosing ? ' pointer-events-none' : ''}${theater && playing && idle ? ' cursor-none' : ''}`}
         style={
           {
             // --art, the artwork's side: Apple's 461px at 1440px wide, never
             // taller than the screen leaves room for. A landscape phone bounds
             // it by the short side instead, or the desktop subtraction leaves
             // it only a few pixels.
-            '--art': artSize({ phoneLandscape }),
+            '--art': artSize({ phoneLandscape, phonePortrait }),
             '--extra-rows': `${(lyricPreview ? 44 : 0) + (volumeRow ? 52 : 0)}px`,
           } as React.CSSProperties
         }

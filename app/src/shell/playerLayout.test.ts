@@ -76,3 +76,18 @@ describe('the landscape phone deck', () => {
     expect(withColumn).not.toContain('max-md:grid-rows');
   });
 });
+
+describe('the portrait phone artwork', () => {
+  it('takes the phone width, not the desktop 32vw that stranded the controls mid-screen', () => {
+    const phone = artSize({ phoneLandscape: false, phonePortrait: true });
+    expect(phone).toContain('84vw');
+    expect(phone).toContain('420px');
+    // Same load-bearing spacing as the desktop formula (see artSize).
+    expect(phone).toContain('100dvh - 400px - var(--extra-rows)');
+    expect(phone).not.toMatch(/\d(dvh|vh|vw|px|%)-/);
+  });
+
+  it('lets a phone on its side keep the short-side bound', () => {
+    expect(artSize({ phoneLandscape: true, phonePortrait: true })).toBe(LANDSCAPE_ART);
+  });
+});

@@ -6,7 +6,10 @@ export const ADA: GoogleAccount = { email: 'ada@example.com', name: 'Ada', pictu
 
 type Reply = object | { reject: string };
 
-export function installPhone(replies: Record<string, Reply | (() => Reply | Promise<Reply>)>, youtube?: (url: URL) => object) {
+export function installPhone(
+  replies: Record<string, Reply | ((options: { url?: string }) => Reply | Promise<Reply>)>,
+  youtube?: (url: URL) => object,
+) {
   const calls: { method: string; options: unknown }[] = [];
   const nativePromise = vi.fn(async (_plugin: string, method: string, options: { url?: string }) => {
     calls.push({ method, options });
@@ -16,7 +19,7 @@ export function installPhone(replies: Record<string, Reply | (() => Reply | Prom
     }
     const reply = replies[method];
     if (reply === undefined) throw new Error(`"GoogleAccount.${method}()" is not implemented on android`);
-    const answer = typeof reply === 'function' ? await reply() : reply;
+    const answer = typeof reply === 'function' ? await reply(options) : reply;
     if ('reject' in answer) throw Object.assign(new Error(answer.reject), { code: answer.reject });
     return answer;
   });

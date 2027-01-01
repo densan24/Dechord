@@ -158,10 +158,13 @@ async function rowsPage(playlistId: string, pageToken?: string): Promise<Paged<T
 
 /** A playlist as the account sees it, private ones included. */
 export async function fetchAccountPlaylist(playlistId: string): Promise<{ page: PlaylistPage; more: Paged<Track[]>['next'] }> {
-  const [about, rows] = await Promise.all([
-    youtubeGet<ListAnswer<PlaylistResource>>('playlists', { part: 'snippet', id: playlistId }).then((answer) => answer.items?.[0]?.snippet),
-    rowsPage(playlistId),
-  ]);
+  // One ask at a time, as everywhere else here: each Data API call silently
+  // authorizes on the phone, and two authorizations racing left this page on
+  // its loading skeleton forever while the (sequential) lists page worked.
+  const about = await youtubeGet<ListAnswer<PlaylistResource>>('playlists', { part: 'snippet', id: playlistId }).then(
+    (answer) => answer.items?.[0]?.snippet,
+  );
+  const rows = await rowsPage(playlistId);
   const liked = playlistId.startsWith('LL');
   return {
     page: {
