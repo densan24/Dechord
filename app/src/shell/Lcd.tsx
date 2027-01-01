@@ -1,4 +1,4 @@
-﻿import { Maximize2 } from 'lucide-react';
+import { Maximize2 } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router';
 import { LogoMark } from '@/components/icons/LogoMark';
@@ -7,7 +7,7 @@ import { VideoSurface } from '@/components/music/VideoSurface';
 import { albumHref, artistHref } from '@/components/music/links';
 import { PrefetchLink } from '@/components/PrefetchLink';
 import { artistCredits, creditSegments } from '@/lib/artistCredits';
-import { sizedArtwork } from '@/lib/artwork';
+import { isVideoThumbnail, sizedArtwork } from '@/lib/artwork';
 import type { Track } from '@/data/music/types';
 import { usePlayer } from '@/state/player';
 import { useUi } from '@/state/ui';
@@ -120,18 +120,21 @@ function LcdPlaying({ nowPlaying }: { nowPlaying: NonNullable<ReturnType<typeof 
     return entry && entry.videoId === s.nowPlaying?.videoId ? entry : null;
   });
   const video = useHasVideo(nowPlaying.videoId);
+  // A video still (picture off or not yet loaded) takes the wide thumb too,
+  // at its native shape instead of a square crop.
+  const wideThumb = video || isVideoThumbnail(nowPlaying.artworkUrl);
   const { videoId, title, artist } = nowPlaying;
   const album = track?.album ?? null;
   return (
     <div
-      className={`group/lcd relative grid h-full items-center gap-x-2 pb-1.5 ${video ? 'grid-cols-[60px_minmax(0,1fr)]' : 'grid-cols-[34px_minmax(0,1fr)]'}`}
+      className={`group/lcd relative grid h-full items-center gap-x-2 pb-1.5 ${wideThumb ? 'grid-cols-[60px_minmax(0,1fr)]' : 'grid-cols-[34px_minmax(0,1fr)]'}`}
     >
       {/* As Apple's: the artwork opens the full-screen player, with an expand glyph on hover. */}
       <button
         data-pill-artwork
         // A music video plays here in small, at 16:9.
         data-mini-art
-        className={`group/art relative block h-[34px] overflow-hidden rounded-[6px] bg-joe p-0 transition-[filter,opacity] ${video ? 'w-[60px] bg-black' : 'w-[34px]'}`}
+        className={`group/art relative block h-[34px] overflow-hidden rounded-[6px] bg-joe p-0 transition-[filter,opacity] ${wideThumb ? 'w-[60px] bg-black' : 'w-[34px]'}`}
         aria-label="Open full screen player"
         onClick={() => openFullScreen(true)}
       >
@@ -143,6 +146,10 @@ function LcdPlaying({ nowPlaying }: { nowPlaying: NonNullable<ReturnType<typeof 
             referrerPolicy="no-referrer"
             decoding="async"
             className="size-full object-cover opacity-0 transition-opacity duration-200 ease-in data-loaded:opacity-100"
+            // A cached image can complete before onLoad is wired: check, as the full player does.
+            ref={(img) => {
+              if (img && img.complete && img.naturalWidth > 0) img.setAttribute('data-loaded', '');
+            }}
             onLoad={(e) => e.currentTarget.setAttribute('data-loaded', '')}
           />
         )}

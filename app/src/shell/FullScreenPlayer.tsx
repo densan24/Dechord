@@ -21,7 +21,7 @@ import { MotionArtwork } from '@/components/music/MotionArtwork';
 import { VideoSurface } from '@/components/music/VideoSurface';
 import { useTrackMotion } from '@/data/apple/motionArt';
 import { config } from '@/config';
-import { highestArtwork, sizedArtwork } from '@/lib/artwork';
+import { highestArtwork, isVideoThumbnail, sizedArtwork } from '@/lib/artwork';
 import { PHONE_QUERY, useMediaQuery } from '@/lib/useMediaQuery';
 import { LANDSCAPE_QUERY, WIDE_PLAYER_QUERY, artSize, playerColumnClass, playerControlsClass, playerGridClass } from './playerLayout';
 import { useDownloads } from '@/playback/downloadedStore';
@@ -380,6 +380,9 @@ export function FullScreenPlayer() {
   const setFullScreenPhase = useUi((s) => s.setFullScreenPhase);
   const finishCloseFullScreen = useUi((s) => s.finishCloseFullScreen);
   const video = useHasVideo(nowPlaying?.videoId);
+  // A music video with the picture off (audio-only default) or not yet loaded:
+  // its still shows at 16:9, not cropped into the square cover box.
+  const videoStill = isVideoThumbnail(nowPlaying?.artworkUrl);
   const [idle, setIdle] = useState(false);
   const [volumeOpen, setVolumeOpen] = useState(false);
   const [settled, setSettled] = useState(false);
@@ -935,10 +938,10 @@ export function FullScreenPlayer() {
           >
             <div ref={artFlyRef} className="origin-center">
               <div ref={artSwipeRef} className="touch-none" {...artSwipe}>
-                {/* Shrinks a touch while paused, as Apple's does. Beside a column, a music video plays here at 16:9. */}
+                {/* Shrinks a touch while paused, as Apple's does. Beside a column, a music video plays here at 16:9 — and with the picture off, its still takes the same 16:9 box instead of a square crop. */}
                 <div
                   className={`relative w-(--art) rounded-[10px] shadow-[0_8px_32px_#00000040] transition-[scale] duration-450 ease-[cubic-bezier(0.34,1.3,0.64,1)] motion-reduce:transition-none ${
-                    video ? ' aspect-video overflow-hidden bg-black' : ' aspect-square'
+                    video || videoStill ? ' aspect-video overflow-hidden bg-black' : ' aspect-square'
                   }${playing ? '' : ' scale-92'}`}
                 >
                   {nowPlaying.artworkUrl && (
