@@ -16,6 +16,11 @@
     </style>
 
 
+    <!-- Spotify's sign-in page: the app's own chrome over a dark window. -->
+    <style name="SpotifySignInTheme" parent="AppTheme.NoActionBar">
+        <item name="android:windowBackground">@android:color/black</item>
+    </style>
+
     <style name="AppTheme.NoActionBarLaunch" parent="Theme.SplashScreen">
         <item name="android:background">@drawable/splash</item>
     </style>

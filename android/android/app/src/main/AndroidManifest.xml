@@ -28,6 +28,16 @@
 
         </activity>
 
+        <!-- Spotify's login page (DechordSpotifyPlugin.openSignIn). Its own
+             activity so the player's WebView is never navigated away; the
+             session cookie it sets is shared through the app's CookieManager. -->
+        <activity
+            android:name=".SpotifySignInActivity"
+            android:configChanges="orientation|keyboardHidden|screenSize"
+            android:exported="false"
+            android:label="@string/spotify_sign_in"
+            android:theme="@style/SpotifySignInTheme" />
+
         <service
             android:name=".PlaybackService"
             android:exported="false"
