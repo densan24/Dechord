@@ -46,7 +46,13 @@ interface PlayerParts {
  * fold at shorter window heights.
  */
 export function artSize({ phoneLandscape }: Pick<PlayerParts, 'phoneLandscape'>): string {
-  return phoneLandscape ? LANDSCAPE_ART : 'min(32vw,calc(100dvh-400px-var(--extra-rows)),720px)';
+  // The spaces around the minuses are load-bearing: this string reaches the
+  // browser through an inline style, which the build never normalizes (it
+  // does normalize Tailwind classes). Without them `100dvh-400px-…`
+  // tokenizes as one dimension with unit `dvh-400px-var`, the calc is
+  // invalid, and --art — hence the two-column lyrics grid built on it —
+  // silently collapses to auto sizing.
+  return phoneLandscape ? LANDSCAPE_ART : 'min(32vw,calc(100dvh - 400px - var(--extra-rows)),720px)';
 }
 
 /**

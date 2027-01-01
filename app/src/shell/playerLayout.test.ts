@@ -56,7 +56,13 @@ describe('the landscape phone deck', () => {
     // The reserve covers the grid padding, title block, seek line and transport
     // under the artwork: under-reserving pushed them below the fold (the lyric
     // preview clipped at the window's bottom edge, transport unreachable).
-    expect(artSize({ phoneLandscape: false })).toContain('100dvh-400px');
+    expect(artSize({ phoneLandscape: false })).toContain('100dvh - 400px - var(--extra-rows)');
+    // Whitespace around calc()'s minuses is required by the CSS tokenizer —
+    // `100dvh-400px` is one invalid dimension unit, which made --art invalid
+    // at computed-value time and collapsed the two-column lyrics grid (the
+    // panel dropped under the player, mostly off-screen) on desktop. This
+    // string bypasses the build's calc normalization, so the test guards it.
+    expect(artSize({ phoneLandscape: false })).not.toMatch(/\d(dvh|vh|vw|px|%)-/);
     const section = playerColumnClass({ theater: false, column: false, phoneLandscape: true });
     expect(section).toContain('flex-row');
     expect(section).toContain('self-stretch');
