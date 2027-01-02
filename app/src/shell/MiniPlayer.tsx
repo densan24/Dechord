@@ -3,7 +3,7 @@ import { BackwardIcon, ForwardIcon, PlayPauseIcon } from '@/components/icons/Tra
 import { ExplicitBadge } from '@/components/music/ExplicitBadge';
 import { VideoSurface } from '@/components/music/VideoSurface';
 import { PillLoader } from '@/components/PillLoader';
-import { sizedArtwork } from '@/lib/artwork';
+import { isVideoThumbnail, sizedArtwork } from '@/lib/artwork';
 import { usePlayer } from '@/state/player';
 import { selectHasNext } from '@/state/selectHasNext';
 import { useUi } from '@/state/ui';
@@ -77,6 +77,9 @@ export function MiniPlayer({ folded = false }: { folded?: boolean }) {
 
   if (!nowPlaying) return null;
   const { title, artist, artworkUrl } = nowPlaying;
+  // A video still (picture off or not yet loaded) takes the wide thumb too,
+  // at its native shape instead of a square crop.
+  const wideThumb = video || isVideoThumbnail(artworkUrl);
 
   return (
     <div
@@ -101,10 +104,10 @@ export function MiniPlayer({ folded = false }: { folded?: boolean }) {
             data-mini-art
             className={`relative shrink-0 overflow-hidden rounded-[8px] ${
               folded
-                ? video
+                ? wideThumb
                   ? 'h-8 w-[57px] bg-black'
                   : 'size-8 bg-joe'
-                : video
+                : wideThumb
                   ? 'h-10 w-16 bg-black'
                   : 'size-10 bg-joe'
             }`}
@@ -117,6 +120,10 @@ export function MiniPlayer({ folded = false }: { folded?: boolean }) {
                 referrerPolicy="no-referrer"
                 decoding="async"
                 className="size-full object-cover opacity-0 transition-opacity duration-200 data-loaded:opacity-100"
+                // A cached image can complete before onLoad is wired: check, as the full player does.
+                ref={(img) => {
+                  if (img && img.complete && img.naturalWidth > 0) img.setAttribute('data-loaded', '');
+                }}
                 onLoad={(e) => e.currentTarget.setAttribute('data-loaded', '')}
               />
             )}

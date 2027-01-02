@@ -14,6 +14,11 @@
 export const LANDSCAPE_QUERY = '(orientation: landscape) and (max-height: 500px)';
 /** Tablet and desktop width. */
 export const WIDE_PLAYER_QUERY = '(min-width: 600px)';
+/**
+ * Narrower than Tailwind's `md` — the phone layout. A phone held sideways is
+ * wider than this, but [LANDSCAPE_QUERY] is checked first wherever it matters.
+ */
+export const PHONE_PORTRAIT_QUERY = '(max-width: 767px)';
 
 export interface PlayerLayout {
   /** Phone held sideways: the deck shrinks and sits beside the controls. */
@@ -37,9 +42,30 @@ interface PlayerParts {
   phoneLandscape: boolean;
 }
 
-/** The artwork's side, set on the player root as `--art`. */
-export function artSize({ phoneLandscape }: Pick<PlayerParts, 'phoneLandscape'>): string {
-  return phoneLandscape ? LANDSCAPE_ART : 'min(32vw,calc(100dvh-330px-var(--extra-rows)),720px)';
+/**
+ * The artwork's side, set on the player root as `--art`. The height term
+ * reserves room for everything under the artwork in the column — the grid's
+ * py-16 (128px), the title/artist block and its margins (~110px), the seek
+ * line (~52px), the transport row (~68px) and slack for the nerd-stats row.
+ * Under-reserving clips the transport (and the lyric preview) below the
+ * fold at shorter window heights.
+ */
+export function artSize({ phoneLandscape, phonePortrait }: Pick<PlayerParts, 'phoneLandscape'> & { phonePortrait?: boolean }): string {
+  // The spaces around the minuses are load-bearing: this string reaches the
+  // browser through an inline style, which the build never normalizes (it
+  // does normalize Tailwind classes). Without them `100dvh-400px-…`
+  // tokenizes as one dimension with unit `dvh-400px-var`, the calc is
+  // invalid, and --art — hence the two-column lyrics grid built on it —
+  // silently collapses to auto sizing.
+  //
+  // A portrait phone takes the phone width, not the desktop's 32vw: at 390px
+  // wide that is a 125px box, and with the grid centering the column the
+  // controls stranded mid-screen under a thumbnail no one could call a cover.
+  // (The root also carried this as a `max-md:[--art:…]` class, but the inline
+  // style here always outranked it — one definition, here, wins.)
+  if (phoneLandscape) return LANDSCAPE_ART;
+  if (phonePortrait) return 'min(84vw,calc(100dvh - 400px - var(--extra-rows)),420px)';
+  return 'min(32vw,calc(100dvh - 400px - var(--extra-rows)),720px)';
 }
 
 /**

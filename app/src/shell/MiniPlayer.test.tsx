@@ -113,6 +113,28 @@ describe('MiniPlayer', () => {
     expect(previous).toHaveBeenCalledTimes(1);
   });
 
+  it('gives a music-video still the wide thumb even with no picture loaded', () => {
+    // Audio-only default: the picture is not streamed, but the track's still
+    // is 16:9 — a square thumb would crop it zoomed-in from both sides.
+    const nowPlaying = usePlayer.getState().nowPlaying!;
+    usePlayer.setState({ nowPlaying: { ...nowPlaying, artworkUrl: 'https://i.ytimg.com/vi/vid-0/hqdefault.jpg' } });
+    render();
+    const thumb = host.querySelector('[data-mini-art]');
+    expect(thumb?.className).toContain('w-16');
+    expect(thumb?.className).not.toContain('size-10');
+  });
+
+  it('keeps the square thumb for cover artwork', () => {
+    const nowPlaying = usePlayer.getState().nowPlaying!;
+    usePlayer.setState({
+      nowPlaying: { ...nowPlaying, artworkUrl: 'https://lh3.googleusercontent.com/example=w544-h544-l90-rj' },
+    });
+    render();
+    const thumb = host.querySelector('[data-mini-art]');
+    expect(thumb?.className).toContain('size-10');
+    expect(thumb?.className).not.toContain('w-16');
+  });
+
   it('opens on a swipe up and ignores short drags', () => {
     render();
     const info = button('Open player: Track 0 by Artist');

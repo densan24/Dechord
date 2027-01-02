@@ -23,6 +23,18 @@ export function sizedArtwork(url: string, cssPx: number, aspect = 1): string {
   return artworkAtPixels(url, size);
 }
 
+/**
+ * Whether [url] is a music video's thumbnail rather than square cover
+ * artwork. Track artwork here comes from two places: the resizable
+ * googleusercontent/ggpht CDN (square covers) and i.ytimg.com (16:9 video
+ * stills). With the picture off (the audio-only default), a video track's
+ * still belongs in a 16:9 box at its native shape — in the square artwork
+ * box it is cropped cover-style, zoomed in from both sides.
+ */
+export function isVideoThumbnail(url: string | null | undefined): boolean {
+  return !!url && !RESIZABLE.test(url);
+}
+
 /** Always requests the highest cached variant for primary album/player artwork. */
 export function highestArtwork(url: string): string {
   return artworkAtPixels(url, HIGHEST_SQUARE_SIZE);

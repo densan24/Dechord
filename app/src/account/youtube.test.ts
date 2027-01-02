@@ -98,3 +98,35 @@ it('says an account without a channel has nothing to show', async () => {
 it('reads the lengths YouTube writes', () => {
   expect(['PT4M5S', 'PT1H2M3S', 'P1DT1S', 'PT30S', 'PT2H', 'P0D', '', undefined].map(secondsOf)).toEqual([245, 3723, 86401, 30, 7200, null, null, null]);
 });
+
+it('asks about a playlist and reads its rows one at a time, never together', async () => {
+  const events: string[] = [];
+  installPhone({
+    get: async (options) => {
+      const url = new URL(options.url!);
+      const resource = url.pathname.split('/').pop()!;
+      events.push(`start:${resource}`);
+      // The playlist ask is slow; the rows must still wait for it to answer.
+      await new Promise((resolve) => setTimeout(resolve, resource === 'playlists' ? 20 : 1));
+      events.push(`end:${resource}`);
+      return { status: 200, body: JSON.stringify(youtube(url)) };
+    },
+  });
+  const { page } = await fetchPlaylist(accountPlaylistPage('PL1'));
+  expect(page.tracks.map((t) => t.videoId)).toEqual(['aaaaaaaaaaa', 'bbbbbbbbbbb']);
+  expect(events.indexOf('start:playlistItems')).toBeGreaterThan(events.indexOf('end:playlists'));
+  expect(events.indexOf('start:videos')).toBeGreaterThan(events.indexOf('end:playlistItems'));
+});
+
+it('gives up on an ask the phone never answers instead of loading forever', async () => {
+  vi.useFakeTimers();
+  try {
+    installPhone({ get: () => new Promise<object>(() => {}) });
+    const ask = fetchAccountPlaylists();
+    const settled = expect(ask).rejects.toMatchObject({ problem: 'OFFLINE' });
+    await vi.advanceTimersByTimeAsync(30_000);
+    await settled;
+  } finally {
+    vi.useRealTimers();
+  }
+});

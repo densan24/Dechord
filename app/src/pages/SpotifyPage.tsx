@@ -2,6 +2,7 @@ import { PageHeader } from '@/components/PageHeader';
 import { SquareLockup } from '@/components/music/Lockups';
 import { EmptyState, LoadError, NeedsExtension, stateStyles } from '@/components/music/States';
 import type { MusicItem } from '@/data/music/types';
+import { config } from '@/config';
 import { useSpotifyPlaylists } from '@/data/spotify/queries';
 import { useExtension } from '@/extension/useExtension';
 import { openSpotifySignIn, useRefreshSpotifyAuth, useSetSpotifyConnected, useSpotifyAuth } from '@/extension/useSpotifyAuth';
@@ -20,9 +21,19 @@ export default function SpotifyPage() {
   const connect = useSetSpotifyConnected();
   const retry = useRefreshSpotifyAuth();
 
-  if (extension.state === 'missing') return <NeedsExtension what="your Spotify playlists" />;
   if (auth.state === 'checking') return <PlainSkeleton />;
   if (auth.state === 'unavailable') {
+    // No bridge at all: the browser wants the extension; the phone (whose
+    // shell seeds its own bridge) wants a newer build.
+    if (config.native) {
+      return (
+        <>
+          <PageHeader title="Spotify" />
+          <EmptyState title="Spotify isn’t available in this build" detail="Update Dechord to connect Spotify on this phone." />
+        </>
+      );
+    }
+    if (extension.state === 'missing') return <NeedsExtension what="your Spotify playlists" />;
     return (
       <>
         <PageHeader title="Spotify" />

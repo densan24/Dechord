@@ -5,11 +5,12 @@ import { DetailHeader, detailButton } from '@/components/music/DetailHeader';
 import { playList, shuffleList } from '@/components/music/play';
 import { EmptyState, LoadError, NeedsExtension } from '@/components/music/States';
 import { TrackList } from '@/components/music/TrackList';
+import { config } from '@/config';
 import { useCreatePlaylist } from '@/data/music/queries';
 import type { HeaderInfo, Track } from '@/data/music/types';
 import { useSpotifyPlaylistInfo, useSpotifyRows } from '@/data/spotify/queries';
 import { useExtension } from '@/extension/useExtension';
-import { useSpotifySignedIn } from '@/extension/useSpotifyAuth';
+import { useSpotifyAuth, useSpotifySignedIn } from '@/extension/useSpotifyAuth';
 import { useArtworkColor } from '@/lib/artworkColor';
 import { usePageTint } from '@/lib/usePageTint';
 import { PlaylistSkeleton } from '@/skeletons/PageSkeletons';
@@ -24,12 +25,21 @@ import { detailFooter } from './pageStyles';
 export default function SpotifyPlaylistPage() {
   const id = decodeURIComponent(useParams().id ?? '');
   const extension = useExtension();
+  const auth = useSpotifyAuth();
   const signedIn = useSpotifySignedIn();
   const info = useSpotifyPlaylistInfo(id);
   const rows = useSpotifyRows(id);
   usePageTint(useArtworkColor(info.data?.imageUrl));
 
-  if (extension.state === 'missing') return <NeedsExtension what="your Spotify playlists" />;
+  // No bridge at all (the phone's shell seeds its own, so there the missing
+  // extension alone doesn't mean Spotify is unavailable).
+  if (extension.state === 'missing' && auth.state === 'unavailable') {
+    return config.native ? (
+      <EmptyState title="Spotify isn’t available in this build" detail="Update Dechord to connect Spotify on this phone." />
+    ) : (
+      <NeedsExtension what="your Spotify playlists" />
+    );
+  }
   if (!signedIn) return <EmptyState title="Sign in to Spotify" detail="Open Spotify in the sidebar to connect your account." />;
   if (rows.status === 'error' && !rows.rows.length) return <LoadError error={rows.error} onRetry={rows.retry} />;
   if (!info.data || (rows.status === 'loading' && !rows.rows.length)) return <PlaylistSkeleton />;

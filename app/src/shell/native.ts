@@ -152,5 +152,11 @@ export async function installNativeShell(): Promise<NativeShell | null> {
   document.documentElement.dataset.touch = '';
   patchFetch();
   patchXhr();
+  // Spotify, hosted the desktop way: the extension's lib code in the page,
+  // its `browser` global backed by the APK's plugin (spotify/nativeHost.ts).
+  // Loaded only here, so browsers and the desktop app never carry it; an
+  // older shell without the plugin simply seeds nothing.
+  const { installNativeSpotifyBridge } = await import('@/spotify/nativeBridge');
+  await installNativeSpotifyBridge().catch(() => undefined);
   return shell;
 }

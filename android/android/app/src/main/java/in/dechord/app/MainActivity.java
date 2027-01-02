@@ -32,6 +32,8 @@ import com.getcapacitor.BridgeActivity;
  *    media controls (PlaybackService).
  * 4. Register GoogleAccountPlugin, the optional YouTube account, and
  *    FirebaseAccountPlugin, the Dechord account shared with Windows.
+ * 5. Register DechordSpotifyPlugin, Spotify's sign-in page and session
+ *    cookie, the way the desktop hosts the same library code.
  */
 public class MainActivity extends BridgeActivity {
 
@@ -44,6 +46,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(DechordMediaPlugin.class);
         registerPlugin(GoogleAccountPlugin.class);
         registerPlugin(FirebaseAccountPlugin.class);
+        registerPlugin(DechordSpotifyPlugin.class);
         super.onCreate(savedInstanceState);
         fontScale = getResources().getConfiguration().fontScale;
         // Capacitor turns this on for every build. Outside a debug build a cable

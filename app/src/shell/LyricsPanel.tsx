@@ -84,7 +84,7 @@ function getLyricSheet(): CSSStyleSheet {
   if (!sharedLyricSheet) {
     sharedLyricSheet = new CSSStyleSheet();
     sharedLyricSheet.replaceSync(
-      HIDE_FOOTER + HIDE_HEADER + FAR_LINES + DARK_CONTRAST + LIGHT_THEME + FULL_SIZE + GLYPH_BLEED + NO_BLUR,
+      HIDE_FOOTER + HIDE_HEADER + FAR_LINES + DARK_CONTRAST + LIGHT_THEME + FULL_SIZE + MOBILE_FULL + GLYPH_BLEED + NO_BLUR,
     );
   }
   return sharedLyricSheet;
@@ -197,6 +197,19 @@ const FULL_SIZE =
   ':host([data-full]) .lyrics-container { --lyplus-font-size-base: var(--dechord-lyric-size, 34px);' +
   ' --am-lyrics-line-height: 1.28; --am-lyrics-line-spacing: calc(var(--dechord-lyric-size, 34px) * 0.7);' +
   ' --lyrics-scroll-padding-top: 30%; --am-lyrics-inline-padding: 0px; }';
+
+/**
+ * Apple Music's phone lyrics: bigger type with tighter leading, the current
+ * line a third of the way down, and lines beyond the neighbours fading
+ * further than the desktop steps — Apple's keep dimming (and softening)
+ * with distance instead of settling at one level. Portrait phones only
+ * (the landscape deck keeps the desktop sizes).
+ */
+const MOBILE_FULL =
+  '@media (max-width: 767px) { :host([data-full]) .lyrics-container { --lyplus-font-size-base: 30px;' +
+  ' --am-lyrics-line-height: 1.25; --am-lyrics-line-spacing: 21px; --lyrics-scroll-padding-top: 34%; }' +
+  ' :host([data-full]) .lyrics-line:not(.active):not(.pre-active):not(.lyrics-activest):not(.post-active-line):not(.next-active-line)' +
+  ':not(.prev-2):not(.prev-3):not(.next-2):not(.next-3):not(.lyrics-gap) { opacity: 0.38; } }';
 
 /**
  * am-lyrics, exactly as it is, fed our TTML and a steered clock (prompt §10.2).

@@ -21,9 +21,9 @@ import { MotionArtwork } from '@/components/music/MotionArtwork';
 import { VideoSurface } from '@/components/music/VideoSurface';
 import { useTrackMotion } from '@/data/apple/motionArt';
 import { config } from '@/config';
-import { highestArtwork, sizedArtwork } from '@/lib/artwork';
+import { highestArtwork, isVideoThumbnail, sizedArtwork } from '@/lib/artwork';
 import { PHONE_QUERY, useMediaQuery } from '@/lib/useMediaQuery';
-import { LANDSCAPE_QUERY, WIDE_PLAYER_QUERY, artSize, playerColumnClass, playerControlsClass, playerGridClass } from './playerLayout';
+import { LANDSCAPE_QUERY, PHONE_PORTRAIT_QUERY, WIDE_PLAYER_QUERY, artSize, playerColumnClass, playerControlsClass, playerGridClass } from './playerLayout';
 import { useDownloads } from '@/playback/downloadedStore';
 import { usePlayer } from '@/state/player';
 import { selectHasNext } from '@/state/selectHasNext';
@@ -32,9 +32,11 @@ import { useUi } from '@/state/ui';
 import { desktop } from '@/desktop';
 import { useHasVideo } from '@/state/video';
 import { useLyrics } from '@/lyrics/useLyrics';
+import { useCanvas } from '@/data/spotify/canvas';
 import { Credits, PageLink, pageLink } from './Lcd';
 import { LyricPreview } from './LyricPreview';
 import { LyricsPanel, preloadLyricFont } from './LyricsPanel';
+import { FullScreenCanvas } from './FullScreenCanvas';
 import { MeshBackdrop } from './MeshBackdrop';
 import { MixingLabel } from './MixingLabel';
 import { albumPageFor } from './nowPlayingLinks';
@@ -380,6 +382,9 @@ export function FullScreenPlayer() {
   const setFullScreenPhase = useUi((s) => s.setFullScreenPhase);
   const finishCloseFullScreen = useUi((s) => s.finishCloseFullScreen);
   const video = useHasVideo(nowPlaying?.videoId);
+  // A music video with the picture off (audio-only default) or not yet loaded:
+  // its still shows at 16:9, not cropped into the square cover box.
+  const videoStill = isVideoThumbnail(nowPlaying?.artworkUrl);
   const [idle, setIdle] = useState(false);
   const [volumeOpen, setVolumeOpen] = useState(false);
   const [settled, setSettled] = useState(false);
@@ -394,9 +399,14 @@ export function FullScreenPlayer() {
   const volumeRow = useMediaQuery(PHONE_QUERY) || config.native;
   // A phone on its side is short and wide: the deck gets a compact two-column layout.
   const phoneLandscape = useMediaQuery(LANDSCAPE_QUERY);
+  // A phone held upright: its own artwork width, not the desktop's.
+  const phonePortrait = useMediaQuery(PHONE_PORTRAIT_QUERY);
   // A tablet (or a desktop window) is wide enough for the full two-column deck.
   const widePlayer = useMediaQuery(WIDE_PLAYER_QUERY);
   const lyricPreview = useLyricsSettings((s) => s.preview);
+  // Spotify Canvas behind the whole player (its phone app's Now Playing), when
+  // signed in and allowed; the lyrics panel's own backdrop is the side panel's.
+  const canvasUrl = useCanvas();
   // As BitChord does: reading along shouldn't need a tap to keep the screen awake.
   useKeepScreenOn(panel === 'lyrics' && fullScreenPhase === 'open');
   // Swipe the artwork to skip, as on the mini player.
@@ -588,6 +598,25 @@ export function FullScreenPlayer() {
   const togglePanel = (p: 'lyrics' | 'queue') => {
     prevPlayerLeftRef.current = !video ? (playerColRef.current?.getBoundingClientRect().left ?? null) : null;
     setPanel(panel === p ? null : p);
+  };
+
+  // Apple Music's phone lyrics: no transport while reading along — a tap
+  // outside the lines brings it back for a few seconds, and it is always
+  // there while paused. Portrait phones only; landscape keeps its deck
+  // beside the lyrics and tablets/desktops the two-column player.
+  const mobileLyrics = showLyrics && !video && !phoneLandscape;
+  const [lyricsControlsShown, setLyricsControlsShown] = useState(false);
+  const lyricsControlsTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => {
+    setLyricsControlsShown(false);
+    if (lyricsControlsTimer.current) clearTimeout(lyricsControlsTimer.current);
+  }, [mobileLyrics]);
+  const lyricsControlsVisible = !mobileLyrics || lyricsControlsShown || !playing;
+  const lyricsChromeHidden = mobileLyrics && !lyricsControlsVisible;
+  const revealLyricsControls = () => {
+    setLyricsControlsShown(true);
+    if (lyricsControlsTimer.current) clearTimeout(lyricsControlsTimer.current);
+    lyricsControlsTimer.current = setTimeout(() => setLyricsControlsShown(false), 3000);
   };
 
   // Glide the artwork column horizontally when toggling Lyrics or Up Next (via click OR L shortcut).
@@ -836,16 +865,19 @@ export function FullScreenPlayer() {
       <div
         ref={rootRef}
         // Over everything but menus and dialogs, which portal above it. The on-dark colours come from tokens.css (data-full-screen).
-        // --art, the artwork's side: Apple's 461px at 1440px wide, and never taller than the screen leaves room for.
-        className={`fixed inset-0 z-[calc(var(--z-contextual-menus)-2)] isolate overflow-hidden text-primary [contain:strict] [transform:translate3d(0,0,0)] max-md:[--art:min(84vw,calc(100dvh-330px-var(--extra-rows)),420px)] ${isClosing ? ' pointer-events-none' : ''}${theater && playing && idle ? ' cursor-none' : ''}`}
+        // --art (set inline below, the one definition): the artwork's side —
+        // Apple's 461px at 1440px wide on desktop, the phone's width held
+        // upright, bounded by the short side held sideways; never taller
+        // than the screen leaves room for.
+        className={`fixed inset-0 z-[calc(var(--z-contextual-menus)-2)] isolate overflow-hidden text-primary [contain:strict] [transform:translate3d(0,0,0)] ${isClosing ? ' pointer-events-none' : ''}${theater && playing && idle ? ' cursor-none' : ''}`}
         style={
           {
             // --art, the artwork's side: Apple's 461px at 1440px wide, never
             // taller than the screen leaves room for. A landscape phone bounds
             // it by the short side instead, or the desktop subtraction leaves
             // it only a few pixels.
-            '--art': artSize({ phoneLandscape }),
-            '--extra-rows': `${(lyricPreview ? 36 : 0) + (volumeRow ? 52 : 0)}px`,
+            '--art': artSize({ phoneLandscape, phonePortrait }),
+            '--extra-rows': `${(lyricPreview ? 44 : 0) + (volumeRow ? 52 : 0)}px`,
           } as React.CSSProperties
         }
         role="dialog"
@@ -865,6 +897,26 @@ export function FullScreenPlayer() {
         paused={isClosing}
         variant={fullScreenTheme}
       />
+      {/* Apple's phone lyrics background: the sleeve itself, blown up, heavily
+          blurred and darkened to a colour wash. Portrait phones only
+          (md:hidden); a Canvas loop, when there is one, paints over it next. */}
+      {showLyrics && !video && nowPlaying.artworkUrl && (
+        <div
+          key={nowPlaying.artworkUrl}
+          className="pointer-events-none absolute inset-0 animate-fade-in overflow-hidden md:hidden"
+          aria-hidden="true"
+        >
+          <img
+            src={sizedArtwork(nowPlaying.artworkUrl, 120)}
+            alt=""
+            referrerPolicy="no-referrer"
+            className="size-full scale-125 object-cover blur-[48px] saturate-150"
+          />
+          <div className="absolute inset-0 bg-black/45 [background-image:linear-gradient(to_bottom,rgb(0_0_0/0.35),transparent_28%,transparent_72%,rgb(0_0_0/0.5))]" />
+        </div>
+      )}
+      {/* The track's Canvas loop over the mesh, until the video itself takes the screen. */}
+      {canvasUrl && settled && !theater && !isClosing && <FullScreenCanvas url={canvasUrl} />}
       {theater && (
         <div className="pointer-events-none absolute inset-0 animate-fade-in bg-black">
           <VideoSurface fit="contain" className="size-full" />
@@ -887,7 +939,7 @@ export function FullScreenPlayer() {
         <span className="h-1 w-9 rounded-pill bg-white/30 transition-[width,background-color] duration-150 group-hover/grabber:w-11 group-hover/grabber:bg-white/55 group-focus-visible/grabber:bg-white/65" />
       </button>
 
-      <button ref={close} data-fs-corner className={`${corner} top-4 left-5`} aria-label="Close" onClick={() => setFullScreen(false)}>
+      <button ref={close} data-fs-corner className={`${corner} top-4 left-5 ${lyricsChromeHidden ? 'max-md:hidden' : ''}`} aria-label="Close" onClick={() => setFullScreen(false)}>
         <ChevronDown size={22} />
       </button>
       {/* Audio-only / video quality, just inside the full-screen button. */}
@@ -901,7 +953,7 @@ export function FullScreenPlayer() {
             : videoLyricsOpen
               ? ' right-5 sm:right-[360px]'
               : ' right-5'
-        }`}
+        }${lyricsChromeHidden ? ' max-md:hidden' : ''}`}
       >
         <VideoQuality />
       </div>
@@ -911,7 +963,7 @@ export function FullScreenPlayer() {
       {showWindowFullScreen && (
         <button
           data-fs-corner
-          className={`${corner} top-4 ${videoLyricsOpen ? 'right-5 sm:right-[360px]' : 'right-5'}`}
+          className={`${corner} top-4 ${videoLyricsOpen ? 'right-5 sm:right-[360px]' : 'right-5'}${lyricsChromeHidden ? ' max-md:hidden' : ''}`}
           aria-label={windowFullScreen ? 'Exit full screen' : 'Enter full screen'}
           onClick={toggleWindowFullScreen}
         >
@@ -926,7 +978,7 @@ export function FullScreenPlayer() {
       >
         <section
           ref={playerColRef}
-          className={playerColumnClass({ theater, column, phoneLandscape })}
+          className={`${playerColumnClass({ theater, column, phoneLandscape })}${lyricsChromeHidden ? ' max-md:hidden' : ''}`}
           aria-label="Player"
         >
           <div
@@ -935,10 +987,10 @@ export function FullScreenPlayer() {
           >
             <div ref={artFlyRef} className="origin-center">
               <div ref={artSwipeRef} className="touch-none" {...artSwipe}>
-                {/* Shrinks a touch while paused, as Apple's does. Beside a column, a music video plays here at 16:9. */}
+                {/* Shrinks a touch while paused, as Apple's does. Beside a column, a music video plays here at 16:9 — and with the picture off, its still takes the same 16:9 box instead of a square crop. */}
                 <div
                   className={`relative w-(--art) rounded-[10px] shadow-[0_8px_32px_#00000040] transition-[scale] duration-450 ease-[cubic-bezier(0.34,1.3,0.64,1)] motion-reduce:transition-none ${
-                    video ? ' aspect-video overflow-hidden bg-black' : ' aspect-square'
+                    video || videoStill ? ' aspect-video overflow-hidden bg-black' : ' aspect-square'
                   }${playing ? '' : ' scale-92'}`}
                 >
                   {nowPlaying.artworkUrl && (
@@ -991,7 +1043,7 @@ export function FullScreenPlayer() {
           </div>
 
           <div data-fs-controls className={playerControlsClass({ phoneLandscape })}>
-            <div className={`flex items-center gap-3 ${theater ? '' : ' mt-[clamp(20px,3.2vh,32px)]'}${column ? ' max-md:mt-0' : ''}`}>
+            <div className={`flex items-center gap-3 ${theater ? '' : ' mt-[clamp(20px,3.2vh,32px)]'}${column ? ' max-md:mt-0' : ''}${showLyrics ? ' max-md:hidden' : ''}`}>
             {/* As the mini player's: the title opens the album, each credited name its artist. */}
             <div className="flex min-w-0 flex-1 flex-col gap-0.5">
               <div className="flex min-w-0 items-center">
@@ -1062,9 +1114,38 @@ export function FullScreenPlayer() {
         {!video && showLyrics && (
           <section
             data-fs-column
-            className="flex min-h-0 self-stretch [contain:layout_style] md:pl-6"
+            className="flex min-h-0 flex-col self-stretch [contain:layout_style] md:pl-6"
             aria-label="Lyrics"
+            onPointerDown={(event) => {
+              // Apple-style: a tap outside the lines themselves brings the
+              // transport back for a few seconds; taps on a line seek
+              // (am-lyrics' line-click), as they do everywhere.
+              if ((event.target as HTMLElement).tagName === 'AM-LYRICS') return;
+              revealLyricsControls();
+            }}
           >
+            {/* Apple's phone header in lyrics: the sleeve shrunk to a thumb
+                with the title and artist beside it, favourite and menu
+                circles on the right. Phones only (md:hidden in the
+                section's column layout); desktop keeps its title block. */}
+            <div className="mb-1 flex items-center gap-3 px-1 pt-1 md:hidden">
+              {nowPlaying.artworkUrl && (
+                <img
+                  src={sizedArtwork(nowPlaying.artworkUrl, 120)}
+                  alt=""
+                  referrerPolicy="no-referrer"
+                  className="size-11 shrink-0 rounded-[6px] object-cover"
+                />
+              )}
+              <div className="min-w-0 flex-1">
+                <p className="truncate type-[600_17px/22px] text-primary">{title}</p>
+                <p className="truncate type-title-3 text-secondary">{artist}</p>
+              </div>
+              <FavoriteButton videoId={nowPlaying.videoId} track={track} className={actionPillStyle} size={18} />
+              {track && (
+                <TrackMenu track={track} className={actionPillStyle} placement="above-end" variant="now-playing" />
+              )}
+            </div>
             {/* Mount unblurred lyrics right after the expand finishes, then enable line blur. */}
             {settled && <LyricsPanel variant="full" deferMs={0} paused={isClosing} noBlur={!blurReady || isClosing} />}
           </section>
@@ -1094,7 +1175,7 @@ export function FullScreenPlayer() {
 
       <button
         data-fs-corner
-        className={`${corner} bottom-5 left-5 aria-pressed:text-primary`}
+        className={`${corner} bottom-5 left-5 aria-pressed:text-primary ${lyricsChromeHidden ? 'max-md:hidden' : ''}`}
         aria-label="Lyrics"
         aria-pressed={showLyrics}
         onClick={() => togglePanel('lyrics')}
@@ -1106,7 +1187,7 @@ export function FullScreenPlayer() {
         data-fs-corner
         className={`group/actions absolute bottom-5 z-3 flex items-center gap-1 pointer-coarse:gap-3 [--volume-gap:36px] transition-[opacity,right] duration-300 ease-panel ${hidden}${
           videoLyricsOpen ? ' right-5 sm:right-[360px]' : ' right-5'
-        }`}
+        }${lyricsChromeHidden ? ' max-md:hidden' : ''}`}
         data-volume-open={volumeOpen || undefined}
         // A moment's grace: the level sits a few pixels from the speaker, and the
         // pointer crossing that gap (or overshooting the bar) shouldn't close it.
